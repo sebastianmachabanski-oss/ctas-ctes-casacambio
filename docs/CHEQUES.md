@@ -720,6 +720,24 @@ pasada a mano en la app.
 > una salida leía `vinculo` sin preguntar si la columna existe, al revés que el camino de
 > escritura.
 
+## Pendientes que salieron de probar la app
+
+- **El botón principal de la cartera tiene que seguir a la selección** (30/11/2026). En la
+  solapa "Depositados" el botón azul sigue siendo "Depositar seleccionados" —apagado,
+  porque ahí nada se puede depositar— y "Acreditar" queda como un chip secundario al lado.
+  Está al revés: la acción principal de esa solapa es acreditar. El botón destacado
+  debería ser el que aplica a lo elegido, y el que no aplica no debería aparecer.
+- **Filtros en el listado de cheques** (30/11/2026). Hoy la cartera se recorre solapa por
+  solapa y nada más. Falta filtrar por librador, por banco, por rango de fecha de pago y
+  por importe.
+- **El link del listado tiene que ser el número de cheque** (30/11/2026). Hoy lo clickeable
+  es el librador, que es quien firmó y se repite en muchas filas. Lo que identifica a la
+  fila es el número.
+- **El curso del cheque se ordenaba por la fecha tipeada** (30/11/2026, CORREGIDO el mismo
+  día). Un hecho cargado con fecha anterior se leía antes del alta, y el deshacer —que mira
+  el evento previo para saber de dónde vino el cobro— devolvía el cheque a *en cartera* en
+  vez de a *depositado*. Ahora el historial se ordena por `creado_en`.
+
 ## Lo que queda afuera de la primera versión
 
 | | Por qué |

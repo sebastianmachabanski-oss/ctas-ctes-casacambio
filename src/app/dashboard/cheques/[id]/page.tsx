@@ -36,13 +36,20 @@ export default async function ChequePage({ params }: { params: { id: string } })
   cheque.importe = Number(cheque.importe) || 0
 
   // El curso del cheque, del más viejo al más nuevo: así se lee como una historia.
-  // `creado_en` desempata los eventos del mismo día, que es el caso normal cuando un
-  // rechazo y su gestión se cargan juntos.
+  //
+  // El orden es por `creado_en` —cuándo se registró— y NO por `fecha`, que es la fecha del
+  // hecho y la tipea el operador. Ordenar por `fecha` rompe la secuencia en cuanto alguien
+  // carga un hecho con fecha anterior: una acreditación fechada ayer de un cheque
+  // depositado hoy se leía ANTES del alta (30/11/2026). Eso no es solo cosmético — el
+  // deshacer mira el evento anterior para saber de dónde vino el cobro, y con el historial
+  // desordenado devolvía el cheque a `en_cartera` en vez de a `depositado`.
+  //
+  // La secuencia de estados es causal: el cheque entró, se depositó y recién entonces se
+  // acreditó. Ese orden es el de registro, pase lo que pase con las fechas tipeadas.
   const { data: ev } = await supabase
     .from('cheques_eventos')
     .select('id,cheque_id,fecha,estado,movimiento_id,notas')
     .eq('cheque_id', params.id)
-    .order('fecha', { ascending: true })
     .order('creado_en', { ascending: true })
   const eventos = ((ev ?? []) as unknown) as Evento[]
 
