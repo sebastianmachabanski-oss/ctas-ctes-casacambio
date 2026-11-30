@@ -269,7 +269,8 @@ export async function insertarCheques(
     movimientoId: string
     cheques: readonly ChequeNuevo[]
     fecha: string
-    creadoPor: string
+    /** uuid del usuario, o null cuando no hay sesión (scripts con service role). */
+    creadoPor: string | null
     nota: string
     vinculoCanje?: string | null
   },
