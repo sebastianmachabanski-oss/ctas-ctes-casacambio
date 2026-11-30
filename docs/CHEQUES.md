@@ -647,8 +647,12 @@ rechazaba la mitad del circuito nuevo.
 
 Y una trampa que costó una tarde: **el SQL se corre en el editor de Supabase y los
 scripts usan `.env.local`.** Nada garantiza que apunten al mismo proyecto, y una corrida
-con fallas se puede explicar por dos causas distintas. Por eso la prueba informa el
-esquema con sus propias credenciales antes de tocar nada.
+con fallas se puede explicar por dos causas distintas. Ese día las migraciones fueron a
+producción mientras la prueba corría contra demo. Por eso la prueba informa el esquema con
+sus propias credenciales antes de tocar nada.
+
+Las dos bases y cuál es cuál están en `CLAUDE.md`. **Siempre decir en cuál hay que correr
+cada cosa.**
 
 ### 1. Poner la base al día
 

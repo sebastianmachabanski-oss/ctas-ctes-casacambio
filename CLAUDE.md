@@ -38,6 +38,30 @@ Documentación clave: `docs/SINCRONIZACION.md` (sync Sheet→DB), `docs/MOTOR-CA
   Encontrar un problema nuevo mientras se construye es señal de que faltaba definición,
   no una invitación a seguir avanzando.
 
+## Las dos bases (registrado el 30/11/2026)
+
+Hay **exactamente dos** proyectos de Supabase, y confundirlos ya costó una tarde entera:
+
+| | Proyecto | Ref |
+|---|---|---|
+| **Producción** | Casa cambio | `qsvjbafbjlexaeliqmfd` |
+| **Demo** | Casa-cambio-demo | `drzfkgkfggvrtdaaoowf` |
+
+- **Los scripts muestran el ref antes de escribir.** Si el que aparece no es el que
+  corresponde, cortar. `probar-circuito-cheques.mts` y `reponer-clave.mts` además esperan
+  cinco segundos para dar tiempo.
+- **El SQL se corre en el editor de Supabase y los scripts leen `.env.local`.** Son dos
+  caminos distintos y nada garantiza que apunten al mismo lado: el 30/11/2026 las
+  migraciones fueron a producción mientras la prueba corría contra demo, y durante horas
+  pareció un problema de código. **Siempre decir en cuál de las dos hay que correr cada
+  cosa.**
+- **Los datos de demostración NO van a producción** (regla del usuario, sin excepciones).
+  Por lo mismo, `probar-circuito-cheques.mts` **no se corre en producción**: escribe
+  movimientos de verdad aunque después los borre. Ahí va la consulta read-only de
+  `docs/CHEQUES.md`.
+- **Las dos tienen que tener el mismo esquema.** `migrations/BOOTSTRAP.sql` es idempotente
+  y sirve para poner al día una base con datos, no solo para una nueva.
+
 ## Reglas del dominio (no romper)
 
 - Los importes deben coincidir EXACTO con la planilla — sin tolerancias "aceptables".
