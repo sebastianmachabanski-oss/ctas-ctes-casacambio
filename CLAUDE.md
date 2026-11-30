@@ -12,6 +12,9 @@ Documentación clave: `docs/SINCRONIZACION.md` (sync Sheet→DB), `docs/MOTOR-CA
 - **Migraciones SQL**: además de commitear el archivo en `migrations/`, SIEMPRE pegar
   el SQL completo en el chat listo para copiar y pegar en el SQL Editor de Supabase
   (el usuario las corre a mano), aclarando si es seguro correrla dos veces.
+  Único caso con matiz: `BOOTSTRAP.sql` son más de 100 KB y en el chat no se puede usar.
+  Ahí se pega **solo lo que le falta a esa base** —el delta, completo y en orden— y se
+  menciona el archivo como alternativa para espejar una base entera.
 - **Scripts en general**: misma regla — todo lo que el usuario deba ejecutar por su
   cuenta se pega completo en el chat, no solo se referencia el archivo.
 - **Números**: formato argentino (punto de miles, coma decimal) en toda comunicación.
