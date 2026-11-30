@@ -498,7 +498,44 @@ Antes no había forma y el reclamo vivía en un mail.
 
 ---
 
-## Flujo 7 · Venta — el redescuento
+## Flujo 7 · Devolución desde la cartera
+
+El cliente se arrepiente, o la casa no quiere el cheque: se le devuelve el papel y él
+devuelve la plata que se le adelantó. **No rebotó nada** — la operación se deshace.
+
+### Es el revés de la devolución que sale de un rechazo
+
+Aunque el estado final sea el mismo, el importe que propone la pantalla es distinto, y esa
+diferencia es el negocio entero:
+
+| | Importe que arranca | Por qué |
+|---|---|---|
+| Devolución desde cartera | **lo que costó** | No pasó nada malo: se devuelve lo adelantado |
+| Devolución al resolver un rechazo | **el nominal** | El cliente endosó un documento que no se pagó |
+
+Si devuelve exactamente lo que se le dio, la cotización de salida es la de compra, el
+spread es cero y la casa no gana ni pierde — que es lo correcto. Si devuelve algo más por
+los días que la casa estuvo sin la plata, la diferencia aparece como ganancia sin ninguna
+cuenta aparte.
+
+Si no se encuentra la operación que trajo el cheque, el campo queda **vacío** en vez de
+proponer el nominal: sugerir cobrarle de más a un cliente que no hizo nada mal sería peor
+que no sugerir nada.
+
+### Por dónde vuelve la plata
+
+| | |
+|---|---|
+| En efectivo | La salida del cheque ya la hace entrar a la caja. Nada más |
+| Debitada en su cuenta | Además un `EGRESAN` que lo deja debiendo, y los pesos se cancelan |
+
+### Desde un rechazo no se ofrece como botón
+
+Es una de las salidas del panel de resolución, que además registra la plata. Como botón
+suelto quedaban **dos caminos al mismo estado**, uno con movimiento y otro sin, y el que
+no registra nada no avisa.
+
+## Flujo 8 · Venta — el redescuento
 
 Volver a descontar el cheque en otra financiera. La casa lo tomó al 88 y lo vende al 92:
 **la diferencia entre los dos descuentos es el resultado.** Para algunas oficinas ese es

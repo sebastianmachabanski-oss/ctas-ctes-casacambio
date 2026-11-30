@@ -54,6 +54,15 @@ const ev = (...estados: Estado[]) => estados.map(estado => ({ estado }))
   assert(puedeIr('incobrable', 'rechazado'), 'y la baja se puede deshacer')
   assert(puedeIr('en_cartera', 'vendido'), 'se puede redescontar en otra financiera')
   assert(puedeIr('vendido', 'rechazado'), 'y un vendido también puede rebotar después')
+
+  // `devuelto` se alcanza desde dos lugares y NO son lo mismo, aunque el estado sea uno:
+  // desde cartera el cliente devuelve lo que se le adelantó, desde un rechazo debe el
+  // nominal porque endosó un documento que no se pagó. Lo que cambia es el importe que
+  // propone la pantalla, no el estado.
+  assert(puedeIr('en_cartera', 'devuelto'), 'se le puede devolver un cheque sano')
+  assert(puedeIr('rechazado', 'devuelto'), 'y uno rechazado, al resolverlo')
+  assert(!puedeIr('depositado', 'devuelto'),
+    'pero no uno depositado: el papel está en el banco')
 }
 
 // ── 1b. Dónde se registra cada cosa ───────────────────────────────────────
@@ -122,10 +131,11 @@ const ev = (...estados: Estado[]) => estados.map(estado => ({ estado }))
     assert(!muevePlata(e), `${e} todavía no mueve plata`)
   }
 
-  // Todo lo que mueve plata tiene que poder deshacerse, o un clic cuesta una corrección
-  // a mano en la base.
+  // Lo que mueve plata DE UN SOLO CLIC tiene que poder deshacerse, o un error cuesta una
+  // corrección a mano en la base. Los que pasan por un panel —endoso, venta, devolución—
+  // no están en esta lista: ahí el formulario ya obliga a mirar lo que se hace.
   for (const e of ESTADOS) {
-    if (muevePlata(e)) assert(!esTerminal(e), `${e} mueve plata y no es terminal`)
+    if (muevePlata(e)) assert(!esTerminal(e), `${e} mueve plata de un clic y no es terminal`)
   }
 }
 

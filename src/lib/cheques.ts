@@ -73,11 +73,15 @@ export const TRANSICIONES: Record<Estado, readonly Estado[]> = {
 }
 
 /**
- * Las transiciones que MUEVEN PLATA, y por eso se confirman.
+ * Los destinos que se confirman antes de aplicarse desde la ficha.
+ *
+ * Son los que mueven plata **con un solo clic**, sin un panel de por medio que ya obligue
+ * a mirar lo que se está haciendo. El endoso, la venta y la devolución también mueven
+ * plata pero piden importe, fecha y contrapartida en un formulario: ahí el formulario ES
+ * la confirmación y pedir otra sería un aviso que se tilda sin leer.
  *
  * Hasta el 27/11/2026 se confirmaba lo que no se podía deshacer, que era un buen criterio
- * cuando ninguna transición tocaba la caja. Ahora acreditar genera un movimiento: es
- * reversible, pero confirmarlo importa más que antes, no menos.
+ * cuando ninguna transición tocaba la caja.
  */
 export const MUEVE_PLATA: readonly Estado[] = ['acreditado', 'incobrable', 'vendido']
 export const muevePlata = (e: Estado): boolean => MUEVE_PLATA.includes(e)

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import SubirImagen from '@/components/cheques/SubirImagen'
 import ResolverRechazo from '@/components/cheques/ResolverRechazo'
 import EndosarCheque from '@/components/cheques/EndosarCheque'
+import DevolverCheque from '@/components/cheques/DevolverCheque'
 import { esPdf } from '@/lib/cheques-archivo'
 import { useRouter } from 'next/navigation'
 import {
@@ -97,6 +98,8 @@ export default function FichaView({ cheque, eventos, origen, cuentas, hoy, image
   const [resolviendo, setResolviendo] = useState(false)
   /** El panel del endoso: a quién, por cuánto y si la casa queda como garante. */
   const [endosando, setEndosando] = useState(false)
+  /** El panel de la devolución: cuánto devuelve el cliente y por dónde. */
+  const [devolviendo, setDevolviendo] = useState(false)
   /** Qué pasó en el último cambio, para que la pantalla no quede muda. */
   const [hecho, setHecho] = useState<string | null>(null)
 
@@ -116,7 +119,12 @@ export default function FichaView({ cheque, eventos, origen, cuentas, hoy, image
 
   // El redescuento es un intercambio y se carga en Nueva operación, no acá: ofrecerlo
   // como botón obligaría a una segunda forma de registrar la misma operación.
-  const ofrecibles = posibles.filter(d => !soloPorOperacion(d))
+  //
+  // Y desde RECHAZADO no se ofrece "devolver": es una de las salidas del panel de
+  // resolución, que además registra la plata. Como botón suelto quedaban dos caminos al
+  // mismo estado, uno con movimiento y otro sin, y el que no registra nada no avisa.
+  const ofrecibles = posibles.filter(d =>
+    !soloPorOperacion(d) && !(d === 'devuelto' && cheque.estado === 'rechazado'))
 
   // A qué tasa se tomó este documento. Sale de la operación que lo trajo; devuelve null
   // si esa operación no está o no tiene de dónde sacar el costo, y entonces el bloque no
@@ -332,6 +340,11 @@ export default function FichaView({ cheque, eventos, origen, cuentas, hoy, image
           onCancelar={() => setEndosando(false)} />
       )}
 
+      {devolviendo && (
+        <DevolverCheque cheque={cheque} costo={costo?.tasa.pagado ?? null}
+          cuentas={cuentas} hoy={hoy} onCancelar={() => setDevolviendo(false)} />
+      )}
+
       {/* El curso del cheque */}
       <div className="card">
         <div className="card-h">
@@ -449,6 +462,11 @@ export default function FichaView({ cheque, eventos, origen, cuentas, hoy, image
                     // cuánto y si la casa queda como garante. Un botón no las puede
                     // preguntar, así que intercepta antes de tocar el estado.
                     if (destino === 'endosado') return setEndosando(true)
+                    // La devolución también tiene panel: hay que preguntar cuánto
+                    // devuelve el cliente y si entra por caja o por su cuenta. Desde
+                    // `rechazado` no pasa por acá — eso lo resuelve ResolverRechazo.
+                    if (destino === 'devuelto' && cheque.estado === 'en_cartera')
+                      return setDevolviendo(true)
                     return esTerminal(destino) || muevePlata(destino)
                       ? setConfirmando(destino)
                       : mover(destino)
