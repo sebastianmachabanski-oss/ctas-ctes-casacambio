@@ -16,8 +16,13 @@
 
 import {
   ESTADOS, TRANSICIONES, puedeIr, esTerminal, esActivo, esRiesgo, muevePlata,
-  estadoAnterior, concentracionPorLibrador, type Estado, type Cheque,
+  estadoAnterior, concentracionPorLibrador, siguenSiendoRiesgo, DIAS_RECLAMO,
+  type Estado, type Cheque,
 } from '../src/lib/cheques'
+import { claseDeCheque, endososDisponibles, avisoDeEndoso } from '../src/lib/cheques-endoso'
+
+/** Un "hoy" fijo: una corrida que falla tiene que poder repetirse. */
+const HOY = '2026-11-30'
 
 let ok = 0
 let fail = 0
@@ -76,7 +81,9 @@ const ev = (...estados: Estado[]) => estados.map(estado => ({ estado }))
 // ── 3. Terminal, activo, riesgo y plata ───────────────────────────────────
 {
   console.log('\n── Las clasificaciones ──')
-  assert(esTerminal('endosado'), 'endosado es terminal')
+  assert(!esTerminal('endosado'),
+    'endosado NO es terminal: el endosante responde si el cheque rebota después')
+  assert(puedeIr('endosado', 'rechazado'), 'y por eso puede volver a rechazado')
   assert(esTerminal('devuelto'), 'devuelto es terminal')
   assert(!esTerminal('acreditado'),
     'acreditado NO es terminal: desde que mueve plata hay que poder deshacerlo')
@@ -136,11 +143,14 @@ const ev = (...estados: Estado[]) => estados.map(estado => ({ estado }))
 // ── 5. La concentración cuenta los rechazados ─────────────────────────────
 {
   console.log('\n── Concentración por librador ──')
-  const cheque = (importe: number, estado: Estado, librador: string): Cheque => ({
+  const cheque = (
+    importe: number, estado: Estado, librador: string, garantia: boolean | null = null,
+  ): Cheque => ({
     id: `${librador}-${estado}-${importe}`, numero: '1', importe,
     fecha_pago: '2026-12-01', fecha_emision: null, estado, tipo: 'papel',
     librador, cuit_librador: null, banco: null, sucursal: null, cuenta: null,
     cmc7: null, id_echeq: null, archivo_url: null, notas: null, movimiento_id: 'op1',
+    endoso_con_garantia: garantia,
   })
 
   // ACME tiene uno en cartera y uno rechazado. Si el rechazado no contara, su parte
@@ -149,7 +159,7 @@ const ev = (...estados: Estado[]) => estados.map(estado => ({ estado }))
     cheque(100, 'en_cartera', 'ACME'),
     cheque(200, 'rechazado', 'ACME'),
     cheque(100, 'en_cartera', 'OTRO'),
-  ])
+  ], HOY)
   const acme = c.find(g => g.librador === 'ACME')!
   assertIgual(acme.importe, 300, 'el rechazado suma al riesgo del librador')
   assertIgual(acme.parte, 0.75, 'y la parte sale sobre el total en riesgo')
@@ -160,7 +170,7 @@ const ev = (...estados: Estado[]) => estados.map(estado => ({ estado }))
     cheque(100, 'en_cartera', 'ACME'),
     cheque(900, 'acreditado', 'ACME'),
     cheque(100, 'en_cartera', 'OTRO'),
-  ])
+  ], HOY)
   assertIgual(d.find(g => g.librador === 'ACME')!.importe, 100,
     'un cheque ya acreditado no suma riesgo')
 
@@ -168,8 +178,91 @@ const ev = (...estados: Estado[]) => estados.map(estado => ({ estado }))
   const e = concentracionPorLibrador([
     cheque(100, 'en_cartera', 'ACME SA'),
     cheque(100, 'en_cartera', 'Acme S.A.'),
-  ])
+  ], HOY)
   assertIgual(e.length, 1, 'las variantes de escritura se agrupan')
+
+  // Un endosado CON garantía sigue siendo exposición: el papel se fue, la
+  // responsabilidad solidaria no. Sin garantía, sale el mismo día.
+  const f = concentracionPorLibrador([
+    cheque(300, 'endosado', 'ACME', true),
+    cheque(100, 'en_cartera', 'OTRO'),
+  ], HOY)
+  assertIgual(f.find(g => g.librador === 'ACME')?.importe, 300,
+    'un endosado con garantía sigue contando')
+
+  const g = concentracionPorLibrador([
+    cheque(300, 'endosado', 'ACME', false),
+    cheque(100, 'en_cartera', 'OTRO'),
+  ], HOY)
+  assertIgual(g.find(x => x.librador === 'ACME'), undefined,
+    'uno sin garantía no cuenta: la casa no responde')
+}
+
+// ── 6. Riesgo por cheque: el endoso no borra la exposición ────────────────
+{
+  console.log('\n── Endoso y exposición ──')
+  const base = {
+    id: 'c1', numero: '1', importe: 1000, fecha_pago: '2026-12-01', fecha_emision: null,
+    tipo: 'papel' as const, librador: 'ACME', cuit_librador: null, banco: null,
+    sucursal: null, cuenta: null, cmc7: null, id_echeq: null, archivo_url: null,
+    notas: null, movimiento_id: 'op1',
+  }
+  const endosado = (garantia: boolean | null, fecha_pago = '2026-12-01'): Cheque =>
+    ({ ...base, fecha_pago, estado: 'endosado', endoso_con_garantia: garantia })
+
+  assert(siguenSiendoRiesgo(endosado(true), HOY),
+    'con garantía y antes del vencimiento, sigue siendo riesgo')
+  assert(!siguenSiendoRiesgo(endosado(false), HOY),
+    'sin garantía no, aunque falte para el vencimiento')
+  assert(!siguenSiendoRiesgo(endosado(null), HOY),
+    'sin dato de garantía tampoco: no se supone responsabilidad que no consta')
+
+  // Pasado el vencimiento más el plazo de reclamo se asume cobrado: la casa nunca se
+  // entera de un cobro normal, solo de un rechazo.
+  assert(siguenSiendoRiesgo(endosado(true, '2026-11-15'), HOY),
+    'vencido hace poco, todavía cuenta: un rechazo puede estar en camino')
+  assert(!siguenSiendoRiesgo(endosado(true, '2026-01-01'), HOY),
+    `pasados ${DIAS_RECLAMO} días del vencimiento se asume cobrado`)
+
+  assert(siguenSiendoRiesgo({ ...base, estado: 'en_cartera', endoso_con_garantia: null }, HOY),
+    'la cartera sigue siendo riesgo, como siempre')
+  assert(!siguenSiendoRiesgo({ ...base, estado: 'devuelto', endoso_con_garantia: null }, HOY),
+    'lo devuelto no')
+}
+
+// ── 7. Cuántos endosos admite un cheque ───────────────────────────────────
+{
+  console.log('\n── Límite de endosos del BCRA ──')
+  const papel = (fecha_emision: string | null, fecha_pago: string) =>
+    ({ tipo: 'papel' as const, fecha_emision, fecha_pago })
+
+  assertIgual(claseDeCheque(papel('2026-11-01', '2026-11-01')), 'comun',
+    'emisión igual a pago es un cheque al día')
+  assertIgual(claseDeCheque(papel('2026-11-01', '2027-01-15')), 'diferido',
+    'pago posterior es de pago diferido')
+  assertIgual(claseDeCheque(papel(null, '2027-01-15')), 'desconocida',
+    'sin fecha de emisión no se puede saber')
+  assertIgual(claseDeCheque({ tipo: 'echeq', fecha_emision: null, fecha_pago: '2027-01-15' }),
+    'echeq', 'un echeq es su propia clase')
+
+  // Un cheque común en papel ya gastó su único endoso cuando el cliente se lo endosó a la
+  // casa al descontarlo: no le queda ninguno.
+  assertIgual(endososDisponibles(papel('2026-11-01', '2026-11-01')).quedan, 0,
+    'un cheque común que llegó por descuento ya no admite endoso')
+  assertIgual(endososDisponibles(papel('2026-11-01', '2027-01-15')).quedan, 1,
+    'uno de pago diferido todavía admite uno')
+  assertIgual(
+    endososDisponibles({ tipo: 'echeq', fecha_emision: null, fecha_pago: '2027-01-15' }).quedan,
+    null, 'el echeq no tiene límite')
+
+  assert(avisoDeEndoso(papel('2026-11-01', '2026-11-01')) !== null,
+    'el común avisa que puede rebotar por exceso de endosos')
+  assertIgual(avisoDeEndoso(papel('2026-11-01', '2027-01-15')), null,
+    'el diferido con un endoso disponible no avisa nada')
+  assertIgual(avisoDeEndoso({ tipo: 'echeq', fecha_emision: null, fecha_pago: '2027-01-15' }),
+    null, 'el echeq tampoco')
+  assert(avisoDeEndoso(papel(null, '2027-01-15')) !== null,
+    'sin fecha de emisión avisa que no se puede saber')
 }
 
 console.log(`\n${ok} OK, ${fail} fallidas`)

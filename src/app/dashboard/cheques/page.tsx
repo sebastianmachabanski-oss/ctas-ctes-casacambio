@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { esStaff } from '@/lib/roles'
 import { hoyArgentina } from '@/lib/periodos'
 import {
-  resumenCartera, concentracionPorLibrador, esActivo, ESTADOS,
+  resumenCartera, concentracionPorLibrador, esActivo, siguenSiendoRiesgo, ESTADOS,
   type Cheque, type Estado,
 } from '@/lib/cheques'
 import { tasaDeCartera, type Origen } from '@/lib/cheques-tasa'
@@ -27,7 +27,8 @@ import CarteraView from '@/components/cheques/CarteraView'
 export const dynamic = 'force-dynamic'
 
 const COLUMNAS = 'id,numero,importe,fecha_pago,fecha_emision,estado,tipo,librador,'
-  + 'cuit_librador,banco,sucursal,cuenta,cmc7,id_echeq,archivo_url,notas,movimiento_id'
+  + 'cuit_librador,banco,sucursal,cuenta,cmc7,id_echeq,archivo_url,notas,movimiento_id,'
+  + 'endoso_con_garantia'
 
 /** Cuántos vencimientos se listan. El resto se ve filtrando. */
 const DEL_LISTADO = 50
@@ -61,7 +62,9 @@ export default async function ChequesPage({ searchParams }: {
   // Se traen los que siguen vivos —cartera y rechazados—, que es de lo que se calculan
   // las cifras de arriba. Lo acreditado, endosado y devuelto no entra salvo que se pida
   // la solapa "todos": son historia y no cambian ninguna de las preguntas de hoy.
-  const paraCifras: readonly Estado[] = ['en_cartera', 'depositado', 'rechazado']
+  // `endosado` entra aunque no se liste: la concentración por librador lo necesita, porque
+  // un endosado con garantía salió de la cartera pero sigue siendo exposición.
+  const paraCifras: readonly Estado[] = ['en_cartera', 'depositado', 'rechazado', 'endosado']
   const estados = filtro === 'todos'
     ? FILTROS.todos
     : Array.from(new Set([...paraCifras, ...FILTROS[filtro]]))
@@ -87,7 +90,12 @@ export default async function ChequesPage({ searchParams }: {
   // muestre la solapa elegida: cambiar de solapa no puede cambiar cuánto hay en cartera.
   const activosYRechazados = todos.filter(c => esActivo(c.estado) || c.estado === 'rechazado')
   const resumen = resumenCartera(activosYRechazados, hoy)
-  const concentracion = concentracionPorLibrador(activosYRechazados)
+
+  // La concentración por librador incluye además los ENDOSADOS CON GARANTÍA: salieron de
+  // la cartera pero no de la exposición —el endosante responde solidariamente— y es justo
+  // el librador del que habría que desconfiar. `siguenSiendoRiesgo` decide cuáles.
+  const paraConcentracion = todos.filter(c => siguenSiendoRiesgo(c, hoy))
+  const concentracion = concentracionPorLibrador(paraConcentracion, hoy)
 
   // A QUÉ TASA ESTÁ COLOCADA LA CARTERA.
   //

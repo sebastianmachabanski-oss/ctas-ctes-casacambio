@@ -3,6 +3,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import SubirImagen from '@/components/cheques/SubirImagen'
 import ResolverRechazo from '@/components/cheques/ResolverRechazo'
+import EndosarCheque from '@/components/cheques/EndosarCheque'
 import { esPdf } from '@/lib/cheques-archivo'
 import { useRouter } from 'next/navigation'
 import {
@@ -90,6 +91,8 @@ export default function FichaView({ cheque, eventos, origen, cuentas, hoy, image
   const [fechaMov, setFechaMov] = useState(hoy)
   /** El panel de resolución del rechazo, que no es una transición más. */
   const [resolviendo, setResolviendo] = useState(false)
+  /** El panel del endoso: a quién, por cuánto y si la casa queda como garante. */
+  const [endosando, setEndosando] = useState(false)
   /** Qué pasó en el último cambio, para que la pantalla no quede muda. */
   const [hecho, setHecho] = useState<string | null>(null)
 
@@ -315,6 +318,11 @@ export default function FichaView({ cheque, eventos, origen, cuentas, hoy, image
           onCancelar={() => setResolviendo(false)} />
       )}
 
+      {endosando && (
+        <EndosarCheque cheque={cheque} cuentas={cuentas} hoy={hoy}
+          onCancelar={() => setEndosando(false)} />
+      )}
+
       {/* El curso del cheque */}
       <div className="card">
         <div className="card-h">
@@ -427,9 +435,15 @@ export default function FichaView({ cheque, eventos, origen, cuentas, hoy, image
               )}
               {posibles.map(destino => (
                 <button key={destino} className="chip" disabled={!!enviando}
-                  onClick={() => (esTerminal(destino) || muevePlata(destino)
-                    ? setConfirmando(destino)
-                    : mover(destino))}>
+                  onClick={() => {
+                    // El endoso tiene su propio panel: hay que preguntar a quién, por
+                    // cuánto y si la casa queda como garante. Un botón no las puede
+                    // preguntar, así que intercepta antes de tocar el estado.
+                    if (destino === 'endosado') return setEndosando(true)
+                    return esTerminal(destino) || muevePlata(destino)
+                      ? setConfirmando(destino)
+                      : mover(destino)
+                  }}>
                   {enviando === destino ? 'Registrando…'
                     : deshacerCobro
                       ? `Deshacer el cobro (vuelve a ${ESTADO_LABEL[destino].toLowerCase()})`

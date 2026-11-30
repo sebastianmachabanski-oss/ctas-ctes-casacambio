@@ -55,7 +55,10 @@ export const TRANSICIONES: Record<Estado, readonly Estado[]> = {
   // base. Deshacer borra el movimiento y devuelve el cheque DE DONDE VINO: a `depositado`
   // si se cobró por banco, a `en_cartera` si fue por ventanilla. Por eso los dos destinos.
   acreditado: ['depositado', 'en_cartera'],
-  endosado: [],
+  // Endosado dejó de ser terminal el 30/11/2026. El endosante responde solidariamente:
+  // si el cheque rebota después de entregarlo, el que lo recibió se lo reclama a la casa
+  // y hay que poder registrarlo. Antes no había forma, y el reclamo vivía en un mail.
+  endosado: ['rechazado'],
   devuelto: [],
   // Dar de baja un cheque mueve plata, así que tiene que poder deshacerse: vuelve al
   // rechazo del que vino y se borran las dos filas de la baja.
@@ -139,6 +142,38 @@ export const esActivo = (e: Estado): boolean => ACTIVOS.includes(e)
  */
 export const esRiesgo = (e: Estado): boolean => esActivo(e) || e === 'rechazado'
 
+/**
+ * Cuántos días después de la fecha de pago se sigue contando un endosado como riesgo.
+ *
+ * La casa NUNCA SE ENTERA de que un cheque endosado se cobró: el papel ya no es suyo y
+ * nadie le avisa de un cobro normal. Solo se entera si rebota, porque ahí se lo reclaman.
+ * Entonces la regla es por descarte: pasada la fecha de pago más este margen sin que nadie
+ * haya vuelto, se asume cobrado.
+ *
+ * Treinta días es tiempo de sobra para que un rechazo llegue y poco para que el número
+ * quede inflado con cheques viejos.
+ */
+export const DIAS_RECLAMO = 30
+
+/**
+ * ¿Este cheque sigue siendo riesgo de la casa?
+ *
+ * Es la versión por CHEQUE de `esRiesgo`, que mira solo el estado y no alcanza desde el
+ * 30/11/2026: un ENDOSADO salió de la cartera pero no necesariamente de la exposición.
+ * El endosante responde solidariamente, así que mientras la casa haya quedado como garante
+ * y no haya pasado el plazo de reclamo, se lo pueden volver. Sin garantía —o entregado al
+ * portador sin firmar— sale de la exposición el mismo día.
+ *
+ * Vive acá y no en `cheques-endoso.ts` para no armar un ciclo de imports: este archivo es
+ * la base y no importa a nadie.
+ */
+export function siguenSiendoRiesgo(c: Cheque, hoy: string): boolean {
+  if (esRiesgo(c.estado)) return true
+  if (c.estado !== 'endosado') return false
+  if (c.endoso_con_garantia !== true) return false
+  return diasHasta(c.fecha_pago, hoy) + DIAS_RECLAMO >= 0
+}
+
 export type Cheque = {
   id: string
   numero: string
@@ -158,6 +193,14 @@ export type Cheque = {
   archivo_url: string | null
   notas: string | null
   movimiento_id: string
+  /**
+   * Si la casa quedó como garante al endosarlo. `null` mientras no esté endosado.
+   *
+   * Decide si el cheque sigue contando como exposición después de salir de la cartera:
+   * el endosante responde solidariamente salvo que el endoso sea sin garantía. Ver
+   * `cheques-endoso.ts`.
+   */
+  endoso_con_garantia: boolean | null
 }
 
 export type Evento = {
@@ -259,8 +302,8 @@ export type Concentracion = {
  * reparte entre variantes de escritura y nunca se enciende la alerta, que es justo lo
  * contrario de lo que se quiere.
  */
-export function concentracionPorLibrador(cheques: Cheque[]): Concentracion[] {
-  const enRiesgo = cheques.filter(c => esRiesgo(c.estado))
+export function concentracionPorLibrador(cheques: Cheque[], hoy: string): Concentracion[] {
+  const enRiesgo = cheques.filter(c => siguenSiendoRiesgo(c, hoy))
   const total = enRiesgo.reduce((a, c) => a + c.importe, 0)
   const porClave = new Map<string, Concentracion>()
 

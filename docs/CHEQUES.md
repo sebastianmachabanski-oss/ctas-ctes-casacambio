@@ -386,8 +386,85 @@ quedarse en gestión de cobro.
 
 ## Flujo 6 · Endoso
 
-El cheque se entrega a un tercero como pago. `estado` → `endosado`, sale de la cartera,
-y el movimiento que lo usa como medio de pago queda referenciado en el evento.
+### Qué es
+
+Un cheque es un **título de crédito**: circula. Endosarlo es firmarlo al dorso y
+transferirle la propiedad a un tercero, que pasa a ser el nuevo tenedor con derecho a
+cobrarlo.
+
+No es ni un cobro ni una venta: es **usar el cheque como medio de pago**. En vez de darle
+plata al proveedor se le da un documento que alguien más le va a pagar. La casa deja de ser
+tenedora y pasa a ser **endosante**, que no es lo mismo que no ser nada.
+
+### El riesgo no se va con el papel
+
+Todos los que firman un cheque quedan **solidariamente obligados**. Si rebota, el que lo
+recibió se lo reclama a la casa, que ya no lo tiene pero sigue respondiendo.
+
+**Salir de la cartera y salir de la exposición son dos cosas distintas.** Hasta el
+30/11/2026 la app las trataba como una sola: un endosado desaparecía de la concentración
+por librador, que es justo donde hay que verlo.
+
+La excepción es el **endoso sin garantía**, que libera de responder. Entregar un cheque al
+portador sin firmarlo es el mismo caso —no se es endosante— y entra por la misma puerta.
+Por eso se guarda en `cheques.endoso_con_garantia`: decide si el cheque sigue contando.
+
+Como la casa **nunca se entera** de que un cheque endosado se cobró —el papel ya no es
+suyo y de un cobro normal nadie avisa—, la regla es por descarte: sigue contando hasta la
+fecha de pago más 30 días, y pasado eso se asume cobrado. Si hubiera rebotado, alguien
+habría vuelto.
+
+### Cuántos endosos admite
+
+El tope no está en la Ley 24.452 sino en la **Reglamentación de la Cuenta Corriente
+Bancaria del BCRA, punto 5.1.1**:
+
+| | Endosos |
+|---|---|
+| Cheque común, papel | 1 |
+| Cheque de pago diferido, papel | 2 |
+| E-cheq | sin límite |
+
+No cuentan los endosos que las entidades financieras hacen para obtener financiación, ni
+los hechos a favor de una entidad financiera o de un fiduciario de un fideicomiso
+financiero. **Una casa de cambio no es entidad financiera**, así que el endoso que el
+cliente le hace al descontar sí consume uno.
+
+Consecuencia práctica: **un cheque común en papel que llegó por descuento ya no se puede
+endosar.** La clase se deduce de los datos que ya hay —si `fecha_emision` es igual a
+`fecha_pago` es al día, si es anterior es diferido— y la pantalla **avisa, no bloquea**: el
+dato puede estar incompleto (la fecha de emisión es opcional, un cheque al portador no
+consumió endoso, un endoso en procuración tampoco cuenta) y frenar una operación legítima
+sobre algo incierto es peor que informar.
+
+> El texto del BCRA fija el régimen para cheques presentados hasta el **31/12/27** y esas
+> fechas se prorrogan seguido. Si deja de coincidir, se corrige en `cheques-endoso.ts`.
+
+### Los tres casos
+
+En la acreditación y el rechazo la contrapartida siempre era pesos. Acá depende de qué se
+pagó:
+
+| Caso | Movimientos | Estado |
+|---|---|---|
+| Cancelar saldo de un proveedor con cuenta corriente | VENTA · CHEQUES → PESOS **+** CTA CTE · EGRESAN · PESOS | **hecho** |
+| Pagar un gasto | VENTA · CHEQUES → PESOS **+** GASTOS · PESOS | pendiente |
+| Entregarlo como pago de una compra de moneda | COMPRA · DOLARES → CHEQUES, una sola fila | ya funciona por Nueva operación |
+
+El tercero no necesita este circuito: es una operación común con CHEQUES como moneda
+externa. Lo único que falta ahí es poder decir **cuáles** cheques se entregaron.
+
+### El importe no es el nominal
+
+Si el proveedor lo toma "al 95", se entrega un cheque de 100.000 para cancelar 95.000 de
+deuda. La cotización es 0,95 y la ganancia son 7.000 sobre los 88.000 que se pusieron. Por
+eso el panel pregunta cuánto reconocieron.
+
+### Deshacer, y el rebote posterior
+
+`endosado` **dejó de ser terminal**. El endosante responde solidariamente, así que si el
+cheque rebota después de entregarlo hay que poder registrarlo: `endosado → rechazado`.
+Antes no había forma y el reclamo vivía en un mail.
 
 ---
 
@@ -399,7 +476,7 @@ y el movimiento que lo usa como medio de pago queda referenciado en el evento.
 | `depositado` | `acreditado` · `rechazado` |
 | `rechazado` | `devuelto` · vuelve a `depositado` (se reintenta) |
 | `acreditado` | vuelve a `depositado` o a `en_cartera`, según de dónde vino — deshace el cobro y borra su movimiento |
-| `endosado` | — (terminal) |
+| `endosado` | `rechazado` — el endosante responde si rebota después |
 | `devuelto` | — (terminal) |
 
 `cheques.estado` guarda **dónde está hoy**, para consultar rápido. `cheques_eventos`

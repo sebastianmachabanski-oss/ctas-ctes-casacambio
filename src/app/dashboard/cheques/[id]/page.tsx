@@ -16,7 +16,8 @@ import { BUCKET_CHEQUES } from '@/lib/cheques-archivo'
 export const dynamic = 'force-dynamic'
 
 const COLUMNAS = 'id,numero,importe,fecha_pago,fecha_emision,estado,tipo,librador,'
-  + 'cuit_librador,banco,sucursal,cuenta,cmc7,id_echeq,archivo_url,notas,movimiento_id'
+  + 'cuit_librador,banco,sucursal,cuenta,cmc7,id_echeq,archivo_url,notas,movimiento_id,'
+  + 'endoso_con_garantia'
 
 export default async function ChequePage({ params }: { params: { id: string } }) {
   const supabase = await createClient()
@@ -54,10 +55,11 @@ export default async function ChequePage({ params }: { params: { id: string } })
     .eq('id', cheque.movimiento_id)
     .maybeSingle()
 
-  // Las cuentas corrientes activas: solo hacen falta para resolver un rechazo debitándolo
-  // al cliente, así que no se traen si el cheque no está rechazado.
+  // Las cuentas corrientes activas. Hacen falta en dos pantallas —resolver un rechazo
+  // debitándolo al cliente, y endosar el cheque a un proveedor— así que no se traen
+  // cuando el cheque no está en ninguno de esos dos estados.
   let cuentas: string[] = []
-  if (cheque.estado === 'rechazado') {
+  if (cheque.estado === 'rechazado' || cheque.estado === 'en_cartera') {
     const { data: ctas } = await supabase
       .from('cuentas_corrientes').select('nombre').eq('activo', true).order('nombre')
     cuentas = ((ctas ?? []) as { nombre: string }[]).map(c => c.nombre)
