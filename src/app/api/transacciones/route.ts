@@ -335,10 +335,22 @@ export async function POST(request: Request) {
         error: `La operación se guardó pero los cheques entregados no se marcaron: ${problema}.`,
       }, { status: 400 })
 
+    // EL ESTADO SALE DE LA OPERACIÓN, no de una pregunta más en el formulario.
+    //
+    // Si lo que se vende son los CHEQUES, es un REDESCUENTO: la casa los volvió a
+    // descontar en otra financiera y lo que recibe es liquidez. Si los cheques son la
+    // pata externa —se pagó una compra de moneda con ellos— es un ENDOSO: se extinguió
+    // una obligación. El acto jurídico es el mismo, la operación no, y con un solo
+    // estado la pregunta "¿cuánto gano redescontando?" no se puede contestar.
+    const estadoSalida =
+      operacion === 'VENTA' && mapMoneda(String(propio ?? '')) === 'CHEQUES'
+        ? 'vendido'
+        : 'endosado'
+
     const movimientoId = (filaCaja as { id: string }).id
     const { error: errorMarca } = await (supabase as any)
       .from('cheques')
-      .update({ estado: 'endosado', endoso_con_garantia: chequesConGarantia })
+      .update({ estado: estadoSalida, endoso_con_garantia: chequesConGarantia })
       .in('id', chequesEntregados)
     if (errorMarca)
       return NextResponse.json({
@@ -347,8 +359,10 @@ export async function POST(request: Request) {
 
     const { error: errorEventos } = await (supabase as any).from('cheques_eventos').insert(
       filas.map(f => ({
-        cheque_id: f.id, fecha, estado: 'endosado', movimiento_id: movimientoId,
-        notas: `Entregado en ${operacion} ${propio} → ${externo}`
+        cheque_id: f.id, fecha, estado: estadoSalida, movimiento_id: movimientoId,
+        notas: (estadoSalida === 'vendido'
+          ? `Vendido en ${operacion} ${propio} → ${externo}`
+          : `Entregado en ${operacion} ${propio} → ${externo}`)
           + (chequesConGarantia ? ' · con garantía' : ' · sin garantía'),
         creado_por: user.id,
       })))

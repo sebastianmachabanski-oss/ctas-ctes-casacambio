@@ -24,13 +24,43 @@ export type ChequeCartera = {
   fecha_pago: string
   librador: string | null
   banco: string | null
+  /** Lo que costó, prorrateado dentro de su operación. `null` si no se pudo calcular. */
+  pagado: number | null
+  prorrateado: boolean
+}
+
+/** Una cifra del bloque de resultado. */
+function Cifra({ rotulo, valor, color, destacado }: {
+  rotulo: string; valor: string; color?: string; destacado?: boolean
+}) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div style={{
+        fontSize: 10, fontWeight: 700, letterSpacing: '.05em',
+        textTransform: 'uppercase', color: 'var(--muted)',
+      }}>{rotulo}</div>
+      <div className="num" style={{
+        fontSize: destacado ? 16 : 14,
+        fontWeight: destacado ? 700 : 600,
+        marginTop: 1,
+        color,
+      }}>{valor}</div>
+    </div>
+  )
 }
 
 export default function SeleccionarCheques({
-  monto, hoy, elegidos, onChange, conGarantia, onGarantia,
+  monto, recibido, hoy, elegidos, onChange, conGarantia, onGarantia,
 }: {
   /** Cuánto entrega la operación en cheques. La selección tiene que dar esto. */
   monto: number
+  /**
+   * Pesos que recibe la operación, cuando los hay. Con esto el bloque puede mostrar el
+   * RESULTADO de la venta antes de confirmarla, que para una oficina que vive del
+   * redescuento es la operación entera. En una compra de moneda pagada con cheques no hay
+   * pata en pesos y no se muestra.
+   */
+  recibido: number
   hoy: string
   elegidos: string[]
   onChange: (ids: string[]) => void
@@ -63,6 +93,16 @@ export default function SeleccionarCheques({
   const seleccionados = elegidos.map(id => porId.get(id)).filter(Boolean) as ChequeCartera[]
   const suma = seleccionados.reduce((a, c) => a + c.importe, 0)
   const problema = validarChequesEntregados(seleccionados.map(c => c.importe), monto)
+
+  // El resultado: lo que te pagan menos lo que te costó el paquete. Solo se muestra si
+  // TODOS los elegidos tienen costo conocido — con uno solo sin dato, el número sería
+  // optimista y no habría forma de que el operador lo notara.
+  const sinCosto = seleccionados.filter(c => c.pagado === null).length
+  const costo = seleccionados.reduce((a, c) => a + (c.pagado ?? 0), 0)
+  const hayAproximado = seleccionados.some(c => c.prorrateado)
+  const resultado = recibido > 0 && seleccionados.length && !sinCosto
+    ? recibido - costo
+    : null
 
   const visibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
@@ -149,6 +189,39 @@ export default function SeleccionarCheques({
 
           {problema && seleccionados.length > 0 && (
             <div style={{ fontSize: 12, color: '#b91c1c' }}>{problema}</div>
+          )}
+
+          {/* EL RESULTADO DE LA VENTA. Es la mitad de la decisión que falta cuando la
+              pantalla solo dice cuánto te pagan. */}
+          {resultado !== null && !problema && (
+            <div style={{
+              border: '1px solid var(--ring)', borderRadius: 8, padding: '9px 11px',
+              display: 'grid', gap: 10,
+              gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+            }}>
+              <Cifra rotulo="Te costaron" valor={pesosExacto(costo)} />
+              <Cifra rotulo="Te pagan" valor={pesosExacto(recibido)} />
+              <Cifra
+                rotulo={resultado >= 0 ? 'Ganás' : 'Perdés'}
+                valor={pesosExacto(Math.abs(resultado))}
+                color={resultado >= 0 ? '#15803d' : '#b91c1c'}
+                destacado
+              />
+              {hayAproximado && (
+                <div style={{ gridColumn: '1 / -1', fontSize: 11, color: 'var(--muted)' }}>
+                  Alguno vino en una operación con varios cheques, así que su costo está
+                  prorrateado por importe: el resultado es aproximado.
+                </div>
+              )}
+            </div>
+          )}
+
+          {sinCosto > 0 && seleccionados.length > 0 && (
+            <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+              {sinCosto === 1
+                ? 'De uno de los elegidos no se encontró la operación que lo trajo, así que no se puede calcular el resultado.'
+                : `De ${sinCosto} de los elegidos no se encontró la operación que los trajo, así que no se puede calcular el resultado.`}
+            </div>
           )}
 
           {/* Entregar un cheque es endosarlo, y el endosante responde solidariamente:

@@ -498,15 +498,70 @@ Antes no había forma y el reclamo vivía en un mail.
 
 ---
 
+## Flujo 7 · Venta — el redescuento
+
+Volver a descontar el cheque en otra financiera. La casa lo tomó al 88 y lo vende al 92:
+**la diferencia entre los dos descuentos es el resultado.** Para algunas oficinas ese es
+el negocio, no una variante.
+
+### Dónde se carga, y por qué
+
+**En Nueva operación**, como `VENTA · CHEQUES → PESOS`. No hay panel en la ficha.
+
+Es la línea que ordena todo el circuito:
+
+| | |
+|---|---|
+| **Nueva operación** | El cheque es la **mercadería** de un intercambio que se está decidiendo ahora |
+| **La cartera / la ficha** | El cheque es un **instrumento** al que le pasó algo |
+
+Comprar, vender y entregar cheques como pago de una compra de moneda son intercambios:
+el motor calcula las dos patas y no hay nada que agregar. Depositar, acreditar y rechazar
+son constataciones. Y endosar contra una cuenta corriente o contra un gasto va por la
+ficha **además** por una razón técnica: el motor no puede expresarlos en una fila, porque
+no existe `CC CHEQUES` y GASTOS solo existe en pesos.
+
+Ofrecer la venta como botón de la ficha habría obligado a una segunda forma de registrar
+la misma operación, con su propio cálculo. Es exactamente así como se desincronizan dos
+números. `SOLO_POR_OPERACION` lo deja escrito y el validador lo cuida.
+
+### Estado propio, no `endosado`
+
+Para entregarle el cheque a la financiera hay que endosarlo: **el acto jurídico es el
+mismo.** Pero la operación no: endosar cancela una deuda, vender da liquidez. Con un solo
+estado, la pregunta *"¿cuánto gano redescontando?"* no se puede contestar.
+
+**El estado sale de la operación, no de una pregunta más en el formulario.** Si lo que se
+vende son los CHEQUES, es un redescuento → `vendido`. Si los cheques son la pata externa
+—se pagó una compra de moneda con ellos— es un endoso → `endosado`.
+
+Lo que sí se comparte es todo lo que depende del acto jurídico: la responsabilidad
+solidaria (misma columna `endoso_con_garantia`, mismo cómputo en la exposición) y el
+límite de endosos del BCRA. Un vendido con garantía sigue contando en la concentración por
+librador, igual que un endosado.
+
+### El resultado, antes de confirmar
+
+El selector muestra **cuánto costó el paquete elegido, cuánto pagan y cuánto se gana**.
+Sin eso, vender sería apretar un botón a ciegas: la pantalla diría cuánto te pagan pero no
+cuánto te costó, que es la mitad de la decisión.
+
+El costo sale de la operación que trajo cada cheque, **prorrateado por importe** (decisión
+del 30/11/2026). Es aproximado cuando los cheques de una misma tanda vencen en fechas
+distintas, y la pantalla lo dice en vez de presentarlo como exacto. Si de alguno no se
+encuentra la operación, no se muestra resultado: con un solo dato faltante el número sería
+optimista y no habría forma de notarlo.
+
 ## La máquina de estados
 
 | Desde | Puede ir a |
 |---|---|
-| `en_cartera` | `depositado` · `acreditado` (ventanilla) · `endosado` · `devuelto` |
+| `en_cartera` | `depositado` · `acreditado` (ventanilla) · `endosado` · `vendido` · `devuelto` |
 | `depositado` | `acreditado` · `rechazado` |
 | `rechazado` | `devuelto` · vuelve a `depositado` (se reintenta) |
 | `acreditado` | vuelve a `depositado` o a `en_cartera`, según de dónde vino — deshace el cobro y borra su movimiento |
 | `endosado` | `rechazado` — el endosante responde si rebota después |
+| `vendido` | `rechazado` — igual que el endosado: la casa firmó al dorso |
 | `devuelto` | — (terminal) |
 
 `cheques.estado` guarda **dónde está hoy**, para consultar rápido. `cheques_eventos`

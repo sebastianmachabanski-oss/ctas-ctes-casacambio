@@ -304,6 +304,11 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
   const entregaCheques = preview.tipo === 'ok' ? -(preview.valores['CHEQUES'] ?? 0) : 0
   const esEntregaCheques = entregaCheques > 0
 
+  // Pesos que ENTRAN por la operación. Con esto el selector puede mostrar el resultado
+  // de un redescuento —lo que pagan menos lo que costó el paquete— antes de confirmarlo.
+  // En una compra de moneda pagada con cheques no hay pata en pesos y vale cero.
+  const recibePesos = preview.tipo === 'ok' ? Math.max(0, preview.valores['PESOS'] ?? 0) : 0
+
   const [chequesEntregados, setChequesEntregados] = useState<string[]>([])
   const [garantiaEntrega, setGarantiaEntrega] = useState(true)
 
@@ -919,6 +924,7 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
       {esEntregaCheques && (
         <SeleccionarCheques
           monto={entregaCheques}
+          recibido={recibePesos}
           hoy={form.fecha}
           elegidos={chequesEntregados}
           onChange={setChequesEntregados}

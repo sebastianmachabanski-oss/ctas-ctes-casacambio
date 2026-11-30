@@ -17,7 +17,7 @@
 import {
   ESTADOS, TRANSICIONES, puedeIr, esTerminal, esActivo, esRiesgo, muevePlata,
   estadoAnterior, concentracionPorLibrador, siguenSiendoRiesgo, DIAS_RECLAMO,
-  validarChequesEntregados, type Estado, type Cheque,
+  validarChequesEntregados, soloPorOperacion, type Estado, type Cheque,
 } from '../src/lib/cheques'
 import { claseDeCheque, endososDisponibles, avisoDeEndoso } from '../src/lib/cheques-endoso'
 
@@ -52,6 +52,25 @@ const ev = (...estados: Estado[]) => estados.map(estado => ({ estado }))
   assert(puedeIr('rechazado', 'devuelto'), 'o devolver al cliente')
   assert(puedeIr('rechazado', 'incobrable'), 'o darlo por incobrable si nadie lo levanta')
   assert(puedeIr('incobrable', 'rechazado'), 'y la baja se puede deshacer')
+  assert(puedeIr('en_cartera', 'vendido'), 'se puede redescontar en otra financiera')
+  assert(puedeIr('vendido', 'rechazado'), 'y un vendido también puede rebotar después')
+}
+
+// ── 1b. Dónde se registra cada cosa ───────────────────────────────────────
+// La línea que ordena el circuito: el cheque como MERCADERÍA de un intercambio va por
+// Nueva operación; como INSTRUMENTO al que le pasó algo, por la cartera.
+{
+  console.log('\n── Operación contra instrumento ──')
+  assert(soloPorOperacion('vendido'),
+    'el redescuento se carga en Nueva operación, no con un botón de la ficha')
+  for (const e of ESTADOS) {
+    if (e === 'vendido') continue
+    assert(!soloPorOperacion(e), `${e} se marca desde la cartera o la ficha`)
+  }
+  // Un estado que no se ofrece en la ficha igual tiene que ser alcanzable: si no, sería
+  // código muerto y la operación no podría registrarlo.
+  assert(ESTADOS.some(e => puedeIr(e, 'vendido')),
+    'vendido es alcanzable aunque no haya botón')
 }
 
 // ── 2. Los caminos que NO pueden existir ──────────────────────────────────
@@ -97,8 +116,9 @@ const ev = (...estados: Estado[]) => estados.map(estado => ({ estado }))
 
   assert(muevePlata('acreditado'), 'acreditar mueve plata')
   assert(muevePlata('incobrable'), 'dar de baja un incobrable también')
+  assert(muevePlata('vendido'), 'y vender, obviamente')
   for (const e of ESTADOS) {
-    if (e === 'acreditado' || e === 'incobrable') continue
+    if (e === 'acreditado' || e === 'incobrable' || e === 'vendido') continue
     assert(!muevePlata(e), `${e} todavía no mueve plata`)
   }
 
@@ -212,6 +232,10 @@ const ev = (...estados: Estado[]) => estados.map(estado => ({ estado }))
 
   assert(siguenSiendoRiesgo(endosado(true), HOY),
     'con garantía y antes del vencimiento, sigue siendo riesgo')
+  assert(siguenSiendoRiesgo({ ...base, estado: 'vendido', endoso_con_garantia: true }, HOY),
+    'un vendido con garantía también: la casa firmó al dorso para entregarlo')
+  assert(!siguenSiendoRiesgo({ ...base, estado: 'vendido', endoso_con_garantia: false }, HOY),
+    'sin garantía no, igual que el endoso')
   assert(!siguenSiendoRiesgo(endosado(false), HOY),
     'sin garantía no, aunque falte para el vencimiento')
   assert(!siguenSiendoRiesgo(endosado(null), HOY),

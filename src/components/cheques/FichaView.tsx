@@ -7,7 +7,7 @@ import EndosarCheque from '@/components/cheques/EndosarCheque'
 import { esPdf } from '@/lib/cheques-archivo'
 import { useRouter } from 'next/navigation'
 import {
-  ESTADO_LABEL, TRANSICIONES, esTerminal, muevePlata, estadoAnterior,
+  ESTADO_LABEL, TRANSICIONES, esTerminal, muevePlata, soloPorOperacion, estadoAnterior,
   textoVencimiento, vencidoSinDepositar,
   pesos, pesosExacto, fechaLarga, CLIENTE_SIN_BANCO, CONCEPTO_INCOBRABLE,
   type Cheque, type Estado, type Evento,
@@ -28,6 +28,9 @@ const ACCION: Record<Estado, string> = {
   devuelto: 'Devolver al cliente',
   en_cartera: 'Volver a cartera',
   incobrable: 'Darlo por incobrable',
+  // No se ofrece como botón: el redescuento se carga en Nueva operación. Ver
+  // SOLO_POR_OPERACION. La etiqueta existe igual para el historial.
+  vendido: 'Vender',
 }
 
 const COLOR_EVENTO: Record<Estado, string> = {
@@ -38,6 +41,7 @@ const COLOR_EVENTO: Record<Estado, string> = {
   endosado: '#7c3aed',
   devuelto: '#8a94a6',
   incobrable: '#7f1d1d',
+  vendido: '#0e7490',
 }
 
 function Campo({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
@@ -107,7 +111,12 @@ export default function FichaView({ cheque, eventos, origen, cuentas, hoy, image
     ? (estadoAnterior(eventos, 'acreditado') ?? 'depositado')
     : null
   const deshacerBaja = cheque.estado === 'incobrable'
+
   const posibles = deshacerCobro ? [deshacerCobro] : TRANSICIONES[cheque.estado]
+
+  // El redescuento es un intercambio y se carga en Nueva operación, no acá: ofrecerlo
+  // como botón obligaría a una segunda forma de registrar la misma operación.
+  const ofrecibles = posibles.filter(d => !soloPorOperacion(d))
 
   // A qué tasa se tomó este documento. Sale de la operación que lo trajo; devuelve null
   // si esa operación no está o no tiene de dónde sacar el costo, y entonces el bloque no
@@ -433,7 +442,7 @@ export default function FichaView({ cheque, eventos, origen, cuentas, hoy, image
                   Resolver el rechazo
                 </button>
               )}
-              {posibles.map(destino => (
+              {ofrecibles.map(destino => (
                 <button key={destino} className="chip" disabled={!!enviando}
                   onClick={() => {
                     // El endoso tiene su propio panel: hay que preguntar a quién, por

@@ -11,7 +11,7 @@
 
 export const ESTADOS = [
   'en_cartera', 'depositado', 'acreditado', 'rechazado', 'endosado', 'devuelto',
-  'incobrable',
+  'incobrable', 'vendido',
 ] as const
 export type Estado = typeof ESTADOS[number]
 
@@ -23,6 +23,7 @@ export const ESTADO_LABEL: Record<Estado, string> = {
   endosado: 'Endosado',
   devuelto: 'Devuelto',
   incobrable: 'Incobrable',
+  vendido: 'Vendido',
 }
 
 /**
@@ -37,7 +38,10 @@ export const TRANSICIONES: Record<Estado, readonly Estado[]> = {
   // se cobra el día de pago sin pasar por el banco. Antes la máquina asumía que todo
   // cheque se depositaba, y para registrar un cobro de ventanilla había que marcarlo
   // depositado primero — un hecho que no ocurrió, mintiendo en el historial.
-  en_cartera: ['depositado', 'acreditado', 'endosado', 'devuelto'],
+  // `vendido` es el REDESCUENTO: volver a descontar el cheque en otra financiera. Se
+  // llega por Nueva operación (VENTA de CHEQUES), no por un botón de la ficha — ver
+  // SOLO_POR_OPERACION más abajo.
+  en_cartera: ['depositado', 'acreditado', 'endosado', 'devuelto', 'vendido'],
   // Un cheque depositado se acredita o rebota: no hay tercera opción.
   depositado: ['acreditado', 'rechazado'],
   // Las salidas del rechazo (27/11/2026). El rechazo en sí NO mueve plata: el cheque
@@ -59,6 +63,9 @@ export const TRANSICIONES: Record<Estado, readonly Estado[]> = {
   // si el cheque rebota después de entregarlo, el que lo recibió se lo reclama a la casa
   // y hay que poder registrarlo. Antes no había forma, y el reclamo vivía en un mail.
   endosado: ['rechazado'],
+  // Vendido rebota igual que endosado: la casa firmó al dorso para entregarlo, así que
+  // responde solidariamente y se lo pueden volver.
+  vendido: ['rechazado'],
   devuelto: [],
   // Dar de baja un cheque mueve plata, así que tiene que poder deshacerse: vuelve al
   // rechazo del que vino y se borran las dos filas de la baja.
@@ -72,8 +79,27 @@ export const TRANSICIONES: Record<Estado, readonly Estado[]> = {
  * cuando ninguna transición tocaba la caja. Ahora acreditar genera un movimiento: es
  * reversible, pero confirmarlo importa más que antes, no menos.
  */
-export const MUEVE_PLATA: readonly Estado[] = ['acreditado', 'incobrable']
+export const MUEVE_PLATA: readonly Estado[] = ['acreditado', 'incobrable', 'vendido']
 export const muevePlata = (e: Estado): boolean => MUEVE_PLATA.includes(e)
+
+/**
+ * Estados a los que NO se llega desde la ficha, aunque la máquina los permita.
+ *
+ * La línea que ordena el circuito: cuando el cheque es la MERCADERÍA de un intercambio
+ * que se está decidiendo ahora —comprarlo, venderlo, entregarlo como pago de una compra
+ * de moneda— eso es una operación y se carga en Nueva operación, donde el motor calcula
+ * las dos patas. Cuando el cheque es un INSTRUMENTO al que le pasó algo —se depositó, el
+ * banco lo acreditó, rebotó— eso se marca en la cartera.
+ *
+ * `vendido` es lo primero: el redescuento es un intercambio. Ofrecerlo como botón de la
+ * ficha obligaría a inventar una segunda forma de registrar la misma operación, con su
+ * propio cálculo, que es exactamente como se desincronizan dos números.
+ *
+ * `endosado` queda afuera por otro motivo: SÍ se hace desde la ficha, pero por un panel
+ * que pregunta contra qué se pagó, no por un botón que solo cambie el estado.
+ */
+export const SOLO_POR_OPERACION: readonly Estado[] = ['vendido']
+export const soloPorOperacion = (e: Estado): boolean => SOLO_POR_OPERACION.includes(e)
 
 /**
  * El concepto con el que se registra la baja de un incobrable.
@@ -169,7 +195,10 @@ export const DIAS_RECLAMO = 30
  */
 export function siguenSiendoRiesgo(c: Cheque, hoy: string): boolean {
   if (esRiesgo(c.estado)) return true
-  if (c.estado !== 'endosado') return false
+  // Endosado y vendido son el mismo caso: en los dos la casa firmó al dorso para
+  // entregarlo, así que responde solidariamente. Lo que cambia es la operación, no el
+  // riesgo.
+  if (c.estado !== 'endosado' && c.estado !== 'vendido') return false
   if (c.endoso_con_garantia !== true) return false
   return diasHasta(c.fecha_pago, hoy) + DIAS_RECLAMO >= 0
 }
