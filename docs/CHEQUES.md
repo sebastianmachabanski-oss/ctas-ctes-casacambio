@@ -635,6 +635,87 @@ archivo de miles de imágenes y no antes de que alguien lo pregunte.
 
 ---
 
+## Poner una base al día y verificar el circuito
+
+### Por qué hace falta
+
+Las bases se desfasan. El 30/11/2026 la de demo tenía las tablas de cheques pero le
+faltaban siete migraciones —incluida `vinculo`, de octubre— porque se fueron corriendo
+sueltas según lo que hubiera que mostrar. Nada fallaba a la vista: el código pregunta
+antes de usar lo que puede no estar, así que la base servía para una demo y a la vez
+rechazaba la mitad del circuito nuevo.
+
+Y una trampa que costó una tarde: **el SQL se corre en el editor de Supabase y los
+scripts usan `.env.local`.** Nada garantiza que apunten al mismo proyecto, y una corrida
+con fallas se puede explicar por dos causas distintas. Por eso la prueba informa el
+esquema con sus propias credenciales antes de tocar nada.
+
+### 1. Poner la base al día
+
+El delta de cada migración está en `migrations/`; `migrations/BOOTSTRAP.sql` las tiene
+todas consolidadas y es idempotente, así que **sirve tanto para un proyecto nuevo como
+para poner al día uno con datos**. Los archivos que corrigen datos ya cargados quedan
+excluidos del generador justamente para que eso sea seguro.
+
+> Si se agrega una migración y no se la clasifica, `scripts/generar-bootstrap.mts` falla y
+> avisa. Es a propósito: un consolidado que se desactualiza en silencio es peor que no
+> tenerlo.
+
+### 2. Verificar
+
+**En la base de demo** —o cualquiera donde escribir esté bien:
+
+```
+npm run base demo
+npx tsx scripts/probar-circuito-cheques.mts --confirmo
+```
+
+Recorre los ocho caminos con números concretos, verifica el resultado de cada uno y
+**borra todo lo que creó**, salga bien o mal. Una corrida completa informa **39 OK, 0
+fallidas**; el paso 0 dice qué columnas faltan si la base está atrasada.
+
+Exige `--confirmo`, muestra el proyecto y espera cinco segundos: **escribe movimientos de
+verdad**.
+
+**En una base de producción NO se corre el script.** Ahí alcanza con esta consulta, que
+solo lee:
+
+```sql
+select 'incobrable' as estado,
+       pg_get_constraintdef(oid) like '%incobrable%' as admitido
+from pg_constraint
+where conrelid = 'public.cheques'::regclass and conname = 'cheques_estado_ok'
+union all
+select 'vendido',
+       pg_get_constraintdef(oid) like '%vendido%'
+from pg_constraint
+where conrelid = 'public.cheques'::regclass and conname = 'cheques_estado_ok'
+union all
+select 'columna ' || c,
+       exists (select 1 from information_schema.columns
+               where table_schema = 'public' and table_name = split_part(c, '.', 1)
+                 and column_name = split_part(c, '.', 2))
+from unnest(array['cheques.endoso_con_garantia', 'movimientos_caja.vinculo',
+                  'diario.vinculo', 'cotizaciones_mercado.fuente']) as c;
+```
+
+### Qué cubre la prueba y qué no
+
+**Cubre** que las cuentas lleguen bien a Postgres: que las columnas existan, que los CHECK
+admitan los estados, que las dos tablas queden a la par, que la caja de cheques vuelva a
+cero y que el resultado de cada camino sea el esperado.
+
+**No cubre** las rutas de la API ni las pantallas: no hay sesión, así que llama a los
+mismos helpers que llaman las rutas. Quedan afuera los permisos, la validación de entrada
+y el orden en que la ruta deshace las cosas cuando algo falla. Para eso hace falta una
+pasada a mano en la app.
+
+> **La prueba se ganó el lugar el primer día.** Encontró dos bugs que ningún validador
+> puro iba a ver: el débito en cuenta corriente movía la caja de pesos y dejaba la deuda
+> intacta —el motor devuelve una sola pata si la moneda externa va vacía—, y el borrado de
+> una salida leía `vinculo` sin preguntar si la columna existe, al revés que el camino de
+> escritura.
+
 ## Lo que queda afuera de la primera versión
 
 | | Por qué |
