@@ -353,7 +353,13 @@ export async function registrarBajaIncobrable(
 
   // 2. El gasto que lo da de baja. Lleva la MISMA referencia que la salida: es lo que
   //    después permite encontrarlo para deshacer sin adivinar por importe y fecha.
-  const gasto = await registrarGastoIncobrable(supabase, s)
+  const gasto = await registrarGasto(supabase, {
+    fecha: s.fecha,
+    concepto: CONCEPTO_INCOBRABLE,
+    monto: s.nominal,
+    referencia: s.referencia,
+    autor: s.autor,
+  })
   if ('error' in gasto) {
     await borrarSalidaDeCheques(supabase, salida.id)
     return { error: `${gasto.error}. La salida del cheque se deshizo; no quedó nada a medias.` }
@@ -362,15 +368,31 @@ export async function registrarBajaIncobrable(
   return { idSalida: salida.id }
 }
 
-async function registrarGastoIncobrable(
+/**
+ * Un gasto en pesos de la casa.
+ *
+ * Lo usan la baja de un incobrable y el endoso que paga un gasto: en los dos el cheque
+ * sale a un valor y ese mismo valor se registra como gasto, de modo que la caja de pesos
+ * no se mueve y el resultado queda donde tiene que quedar.
+ *
+ * El CONCEPTO va en el campo CLIENTE porque es por donde busca y agrupa la pantalla de
+ * Gastos. Sin un concepto propio, la pérdida por cheques o el pago endosado quedarían
+ * mezclados con el alquiler y los sueldos.
+ *
+ * GASTOS solo existe en PESOS: regla del dominio, no una limitación de acá.
+ */
+export async function registrarGasto(
   supabase: SupabaseClient<any, any, any>,
-  s: Omit<SalidaDeCheques, 'cotizacion'>,
-): Promise<{ ok: true } | { error: string }> {
+  s: { fecha: string; concepto: string; monto: number; referencia: string; autor: string },
+): Promise<{ id: string } | { error: string }> {
+  if (!(s.monto > 0)) return { error: 'El gasto tiene que ser mayor a cero' }
+  if (!s.concepto.trim()) return { error: 'Falta el concepto del gasto' }
+
   let impacto: { cuenta: string | null; valores: Record<string, number> }
   try {
     impacto = calcularMovimiento({
       tipo: 'CAJA', operacion: 'GASTOS', propio: 'PESOS', externo: '',
-      monto: s.nominal, cotizacion: null, costoPorcentaje: null,
+      monto: s.monto, cotizacion: null, costoPorcentaje: null,
     })
   } catch (e: any) {
     return { error: e?.message ?? 'No se pudo calcular el gasto' }
@@ -382,44 +404,49 @@ async function registrarGastoIncobrable(
     fecha: s.fecha,
     tipo: 'CAJA',
     operacion: 'GASTOS',
-    monto: s.nominal,
+    monto: s.monto,
     origen: 'app',
     notas: s.referencia,
   }
+  const concepto = s.concepto.trim()
 
   const { error: errorDiario } = await (supabase as any).from('diario').insert({
     ...conVinculo, ...comunes,
     evento: s.referencia,
-    cuenta_cte: CONCEPTO_INCOBRABLE,
+    cuenta_cte: concepto,
     concepto: 'PESOS',
     detalle: 'C',
     moneda: 'PESOS',
     creado_por: s.autor,
     anulado: false,
   })
-  if (errorDiario) return { error: `No se pudo registrar la pérdida: ${errorDiario.message}` }
+  if (errorDiario) return { error: `No se pudo registrar el gasto: ${errorDiario.message}` }
 
-  const { error: errorCaja } = await (supabase as any).from('movimientos_caja').insert({
-    ...conVinculo, ...comunes,
-    fila_sheet: null,
-    op: 'C',
-    cliente: CONCEPTO_INCOBRABLE,
-    propio: 'PESOS',
-    externo: null,
-    cot: null,
-    cot_efectiva: 1,
-    cuenta: impacto.cuenta,
-    creado_por: s.autor,
-    creado_at: new Date().toISOString(),
-    ...Object.fromEntries(
-      Object.entries(impacto.valores).map(([k, v]) => [k.toLowerCase().replace(/\s+/g, '_'), v]),
-    ),
-  })
-  if (errorCaja) {
+  const { data: fila, error: errorCaja } = await (supabase as any)
+    .from('movimientos_caja').insert({
+      ...conVinculo, ...comunes,
+      fila_sheet: null,
+      op: 'C',
+      cliente: concepto,
+      propio: 'PESOS',
+      externo: null,
+      cot: null,
+      cot_efectiva: 1,
+      cuenta: impacto.cuenta,
+      creado_por: s.autor,
+      creado_at: new Date().toISOString(),
+      ...Object.fromEntries(
+        Object.entries(impacto.valores).map(([k, v]) => [k.toLowerCase().replace(/\s+/g, '_'), v]),
+      ),
+    }).select('id').single()
+  if (errorCaja || !fila) {
     if (vinculo) await (supabase as any).from('diario').delete().eq('vinculo', vinculo)
-    return { error: `No se pudo registrar la pérdida en caja: ${errorCaja.message}` }
+    return {
+      error: 'No se pudo registrar el gasto en caja'
+        + (errorCaja ? `: ${errorCaja.message}` : ''),
+    }
   }
-  return { ok: true }
+  return { id: (fila as { id: string }).id }
 }
 
 /**

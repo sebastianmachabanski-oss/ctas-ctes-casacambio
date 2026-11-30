@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { esStaff } from '@/lib/roles'
 import type { Cheque } from '@/lib/cheques'
 import {
-  registrarSalidaDeCheques, borrarSalidaDeCheques, registrarEgresoCuenta,
+  registrarSalidaDeCheques, borrarSalidaDeCheques, registrarEgresoCuenta, registrarGasto,
 } from '@/lib/cheques-movimiento'
 
 // Endosar un cheque (30/11/2026).
@@ -21,7 +21,7 @@ import {
 // En la acreditación y el rechazo la contrapartida siempre era pesos; acá depende de qué
 // se pagó:
 //   1. Cancelar saldo de un proveedor con cuenta corriente  ← este endpoint
-//   2. Pagar un gasto                                        ← pendiente
+//   2. Pagar un gasto                                        ← este endpoint
 //   3. Entregarlo como pago de una compra de moneda          ← ya funciona por Nueva
 //      operación, con CHEQUES como moneda externa; lo único que falta ahí es poder decir
 //      CUÁLES cheques se entregaron.
@@ -50,7 +50,11 @@ export async function POST(request: Request) {
 
   const body = await request.json().catch(() => ({}))
   const id = typeof body.id === 'string' ? body.id : ''
+  // A quién se le entrega: una cuenta corriente (caso 1) o el concepto del gasto que se
+  // está pagando (caso 2). Los dos viajan en `cuenta` porque los dos son "a nombre de
+  // quién sale el cheque"; lo que cambia es contra qué se registra.
   const cuenta = typeof body.cuenta === 'string' ? body.cuenta.trim() : ''
+  const destino: 'cuenta' | 'gasto' = body.destino === 'gasto' ? 'gasto' : 'cuenta'
   const importe = Number(body.importe)
   const conGarantia = body.conGarantia !== false
 
@@ -60,7 +64,11 @@ export async function POST(request: Request) {
     : hoy
 
   if (!id) return NextResponse.json({ error: 'Falta el cheque' }, { status: 400 })
-  if (!cuenta) return NextResponse.json({ error: 'Elegí a quién se lo endosás' }, { status: 400 })
+  if (!cuenta) return NextResponse.json({
+    error: destino === 'gasto'
+      ? 'Escribí el concepto del gasto que estás pagando'
+      : 'Elegí a quién se lo endosás',
+  }, { status: 400 })
   if (fecha > hoy)
     return NextResponse.json({ error: 'La fecha no puede ser futura' }, { status: 400 })
   if (!(importe > 0))
@@ -91,6 +99,7 @@ export async function POST(request: Request) {
 
   const autor = (profile as any)?.nombre ?? user.email ?? 'app'
   const referencia = `Endoso del cheque ${cheque.numero} a ${cuenta} · ${cheque.id}`
+  const esGasto = destino === 'gasto'
 
   // ── 1. El cheque sale de la cartera ─────────────────────────────────────
   const salida = await registrarSalidaDeCheques(supabase, {
@@ -98,16 +107,26 @@ export async function POST(request: Request) {
   })
   if ('error' in salida) return NextResponse.json({ error: salida.error }, { status: 500 })
 
-  // ── 2. La deuda con el proveedor baja ───────────────────────────────────
-  // EGRESAN y no INGRESAN: en la planilla un EGRESAN deja la cuenta en positivo, que es la
-  // casa pagando. El signo lo pone el motor.
-  const egreso = await registrarEgresoCuenta(supabase, {
-    fecha, cuenta, monto: importe, referencia, autor,
-  })
-  if ('error' in egreso) {
+  // ── 2. La contrapartida ─────────────────────────────────────────────────
+  //
+  // Los dos casos entran los mismos pesos por la salida del cheque y los sacan enseguida,
+  // así que la caja de pesos no se mueve. Lo que cambia es contra qué:
+  //
+  //   · cuenta → EGRESAN en la cuenta del proveedor, que le baja la deuda. No es INGRESAN:
+  //     en la planilla un EGRESAN deja la cuenta en positivo, que es la casa pagando. El
+  //     signo lo pone el motor, nunca se arma a mano.
+  //   · gasto  → GASTOS en pesos por el mismo importe, con el concepto que se escribió.
+  const contrapartida = esGasto
+    ? await registrarGasto(supabase, {
+      fecha, concepto: cuenta, monto: importe, referencia, autor,
+    })
+    : await registrarEgresoCuenta(supabase, {
+      fecha, cuenta, monto: importe, referencia, autor,
+    })
+  if ('error' in contrapartida) {
     await borrarSalidaDeCheques(supabase, salida.id)
     return NextResponse.json({
-      error: `${egreso.error}. La salida del cheque se deshizo; no quedó nada a medias.`,
+      error: `${contrapartida.error}. La salida del cheque se deshizo; no quedó nada a medias.`,
     }, { status: 500 })
   }
 
@@ -129,7 +148,8 @@ export async function POST(request: Request) {
     fecha,
     estado: 'endosado',
     movimiento_id: salida.id,
-    notas: `Endosado a ${cuenta} por $ ${monto}`
+    notas: (esGasto ? `Endosado para pagar ${cuenta}` : `Endosado a ${cuenta}`)
+      + ` por $ ${monto}`
       + (conGarantia ? ' · con garantía' : ' · sin garantía'),
     creado_por: user.id,
   })

@@ -23,7 +23,11 @@ export default function EndosarCheque({ cheque, cuentas, hoy, onCancelar }: {
   onCancelar: () => void
 }) {
   const router = useRouter()
+  // Los dos destinos. El cheque sale igual en los dos; lo que cambia es contra qué se
+  // registra: la cuenta corriente del proveedor, o un gasto de la casa.
+  const [destino, setDestino] = useState<'cuenta' | 'gasto'>('cuenta')
   const [cuenta, setCuenta] = useState('')
+  const [concepto, setConcepto] = useState('')
   const [fecha, setFecha] = useState(hoy)
   const [importe, setImporte] = useState(String(cheque.importe))
   const [conGarantia, setConGarantia] = useState(true)
@@ -31,7 +35,8 @@ export default function EndosarCheque({ cheque, cuentas, hoy, onCancelar }: {
   const [error, setError] = useState<string | null>(null)
 
   const monto = Number(importe.replace(',', '.'))
-  const valido = !!cuenta && monto > 0 && monto <= cheque.importe
+  const aQuien = destino === 'gasto' ? concepto.trim() : cuenta
+  const valido = !!aQuien && monto > 0 && monto <= cheque.importe
   const aviso = avisoDeEndoso(cheque)
 
   async function enviar() {
@@ -41,7 +46,9 @@ export default function EndosarCheque({ cheque, cuentas, hoy, onCancelar }: {
       const r = await fetch('/api/cheques/endosar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: cheque.id, cuenta, fecha, importe: monto, conGarantia }),
+        body: JSON.stringify({
+          id: cheque.id, destino, cuenta: aQuien, fecha, importe: monto, conGarantia,
+        }),
       })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) { setError(j.error || 'No se pudo registrar el endoso'); return }
@@ -67,12 +74,40 @@ export default function EndosarCheque({ cheque, cuentas, hoy, onCancelar }: {
             frenar una operación legítima sobre algo incierto es peor que informar. */}
         {aviso && <div className="banner banner-warn">{aviso}</div>}
 
+        <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+          {([
+            ['cuenta', 'A una cuenta corriente', 'Le cancelás saldo a un proveedor'],
+            ['gasto', 'Para pagar un gasto', 'Alquiler, servicios, lo que sea'],
+          ] as const).map(([clave, titulo, detalle]) => (
+            <button key={clave} type="button" onClick={() => setDestino(clave)}
+              style={{
+                textAlign: 'left', padding: '10px 12px', borderRadius: 9, cursor: 'pointer',
+                border: `1.5px solid ${destino === clave ? '#7c3aed' : 'var(--ring)'}`,
+                background: destino === clave ? '#f6f2fe' : 'var(--card)',
+                fontFamily: 'inherit',
+              }}>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>{titulo}</div>
+              <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 1 }}>{detalle}</div>
+            </button>
+          ))}
+        </div>
+
         <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
           <div>
-            <label className="label">A quién</label>
-            <SelectBuscable opciones={cuentas} value={cuenta} onChange={setCuenta} />
+            <label className="label" htmlFor={destino === 'gasto' ? 'en-concepto' : undefined}>
+              {destino === 'gasto' ? 'Concepto del gasto' : 'A quién'}
+            </label>
+            {destino === 'gasto' ? (
+              <input id="en-concepto" className="input" value={concepto}
+                onChange={e => setConcepto(e.target.value)}
+                placeholder="ALQUILER, SERVICIOS…" />
+            ) : (
+              <SelectBuscable opciones={cuentas} value={cuenta} onChange={setCuenta} />
+            )}
             <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>
-              Se le cancela saldo en su cuenta corriente
+              {destino === 'gasto'
+                ? 'Con este nombre lo vas a buscar en Gastos'
+                : 'Se le cancela saldo en su cuenta corriente'}
             </div>
           </div>
           <div>

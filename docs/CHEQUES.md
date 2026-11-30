@@ -448,11 +448,19 @@ pagó:
 | Caso | Movimientos | Estado |
 |---|---|---|
 | Cancelar saldo de un proveedor con cuenta corriente | VENTA · CHEQUES → PESOS **+** CTA CTE · EGRESAN · PESOS | **hecho** |
-| Pagar un gasto | VENTA · CHEQUES → PESOS **+** GASTOS · PESOS | pendiente |
+| Pagar un gasto | VENTA · CHEQUES → PESOS **+** GASTOS · PESOS | **hecho** |
 | Entregarlo como pago de una compra de moneda | COMPRA · DOLARES → CHEQUES, una sola fila | ya funciona por Nueva operación |
 
 El tercero no necesita este circuito: es una operación común con CHEQUES como moneda
 externa. Lo único que falta ahí es poder decir **cuáles** cheques se entregaron.
+
+Los dos primeros comparten todo salvo la contrapartida. En los dos el cheque sale y entran
+los mismos pesos, que salen enseguida, así que **la caja de pesos no se mueve**:
+
+- **A una cuenta corriente** → un `EGRESAN` que le baja la deuda al proveedor.
+- **Para pagar un gasto** → un `GASTOS` en pesos con el concepto que se escriba, que es
+  por donde después lo busca la pantalla de Gastos. Mismo mecanismo que la baja de un
+  incobrable, con otro concepto y otro importe.
 
 ### El importe no es el nominal
 
