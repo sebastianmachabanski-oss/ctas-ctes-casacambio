@@ -128,12 +128,27 @@ const estadoDe = async (id: string): Promise<string | null> => {
   return (data as { estado: string } | null)?.estado ?? null
 }
 
+/**
+ * Cambia el estado y escribe el evento, QUEJÁNDOSE SI FALLA.
+ *
+ * La primera versión ignoraba el error y las fallas aparecían después, en una aserción
+ * sobre el estado, sin decir por qué. Tres de las nueve fallas de la primera corrida eran
+ * en realidad un `CHECK` que no admitía el valor, y el mensaje no lo decía.
+ */
 const marcar = async (ids: string[], estado: string, movimientoId: string | null, nota: string) => {
-  await db.from('cheques').update({ estado }).in('id', ids)
-  await db.from('cheques_eventos').insert(ids.map(id => ({
+  const { error } = await db.from('cheques').update({ estado }).in('id', ids)
+  if (error) { fail++; console.error(`   ❌ no se pudo marcar \`${estado}\` — ${error.message}`) }
+  const { error: errorEv } = await db.from('cheques_eventos').insert(ids.map(id => ({
     cheque_id: id, fecha: HOY, estado, movimiento_id: movimientoId,
     notas: `${SELLO} · ${nota}`, creado_por: null,
   })))
+  if (errorEv) { fail++; console.error(`   ❌ no se pudo escribir el evento \`${estado}\` — ${errorEv.message}`) }
+}
+
+/** Guarda la garantía del endoso, avisando si la columna no está. */
+const marcarGarantia = async (ids: string[], con: boolean) => {
+  const { error } = await db.from('cheques').update({ endoso_con_garantia: con }).in('id', ids)
+  if (error) { fail++; console.error(`   ❌ no se pudo guardar la garantía — ${error.message}`) }
 }
 
 async function limpiar() {
@@ -162,6 +177,51 @@ for (let i = 5; i > 0; i--) {
 process.stdout.write('\r                        \r')
 
 try {
+  // ── 0. El esquema de ESTA base ──────────────────────────────────────────
+  //
+  // Va primero y con las MISMAS credenciales que el resto. Antes, el estado del esquema
+  // se consultaba a mano en el editor de Supabase y el script corría contra lo que dijera
+  // `.env.local`: no había forma de saber si eran la misma base, y una corrida con siete
+  // fallas se podía explicar por dos causas distintas. Acá no queda ambigüedad.
+  //
+  // Se prueba pidiendo la columna con `limit 0`: si no existe, PostgREST contesta error y
+  // no se lee ni una fila.
+  console.log('\n0. Esquema de esta base')
+  {
+    const hay = async (tabla: string, col: string) => {
+      const { error } = await db.from(tabla).select(col).limit(0)
+      return !error
+    }
+    const esperadas: [string, string][] = [
+      ['movimientos_caja', 'vinculo'],
+      ['movimientos_caja', 'usdt'],
+      ['movimientos_caja', 'libras'],
+      ['movimientos_caja', 'cc_usdt'],
+      ['movimientos_caja', 'cc_libras'],
+      ['movimientos_caja', 'origen'],
+      ['diario', 'vinculo'],
+      ['diario', 'origen'],
+      ['cheques', 'endoso_con_garantia'],
+      ['cheques', 'archivo_url'],
+      ['cheques_eventos', 'movimiento_id'],
+      ['cotizaciones_mercado', 'fuente'],
+    ]
+    const faltan: string[] = []
+    for (const [t, c] of esperadas) {
+      if (!(await hay(t, c))) faltan.push(`${t}.${c}`)
+    }
+    assert(faltan.length === 0, 'están todas las columnas que el circuito necesita',
+      faltan.length ? `faltan: ${faltan.join(', ')}` : undefined)
+
+    const { error: errRpc } = await db.rpc('cheques_descuadrados')
+    assert(!errRpc, 'existe la función `cheques_descuadrados()`', errRpc?.message)
+
+    if (faltan.length) {
+      console.log('\n   ⚠️  Esta base está atrasada de migraciones. Lo que sigue va a fallar')
+      console.log('       por eso y no por el código. Corré `migrations/BOOTSTRAP.sql` acá.')
+    }
+  }
+
   // ── 1. El alta ──────────────────────────────────────────────────────────
   console.log('\n1. Alta: descuento de 2 cheques por 150.000, al 0,88')
   {
@@ -285,9 +345,8 @@ try {
     })
     if ('error' in egreso) salir(`No se pudo debitar la cuenta: ${egreso.error}`)
 
-    await db.from('cheques')
-      .update({ estado: 'endosado', endoso_con_garantia: true }).in('id', cheques)
     await marcar(cheques, 'endosado', salida.id, 'endoso')
+    await marcarGarantia(cheques, true)
 
     assert(await estadoDe(cheques[0]) === 'endosado', 'el CHECK admite `endosado`')
     const { data: ch } = await db
@@ -318,9 +377,8 @@ try {
       referencia: ref('venta'), autor: AUTOR,
     })
     if ('error' in venta) salir(`No se pudo registrar la venta: ${venta.error}`)
-    await db.from('cheques')
-      .update({ estado: 'vendido', endoso_con_garantia: true }).in('id', cheques)
     await marcar(cheques, 'vendido', venta.id, 'venta')
+    await marcarGarantia(cheques, true)
 
     assert(await estadoDe(cheques[0]) === 'vendido', 'EL CHECK ADMITE `vendido`')
 
@@ -361,7 +419,8 @@ try {
 
     const antes = await sumasDeLaPrueba()
     const res = await borrarSalidaDeCheques(db, salida.id)
-    assert(!('error' in res), 'el borrado no falló')
+    assert(!('error' in res), 'el borrado no falló',
+      'error' in res ? res.error : undefined)
 
     const despues = await sumasDeLaPrueba()
     assert(despues.filas === antes.filas - 1, 'se fue de `movimientos_caja`')

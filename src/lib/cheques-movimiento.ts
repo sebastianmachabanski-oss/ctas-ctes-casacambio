@@ -499,11 +499,19 @@ export async function borrarSalidaDeCheques(
   supabase: SupabaseClient<any, any, any>,
   movimientoId: string,
 ): Promise<{ ok: true; avisoDiario?: string } | { error: string }> {
-  const { data: mov } = await (supabase as any)
-    .from('movimientos_caja').select('id,vinculo').eq('id', movimientoId).maybeSingle()
+  // Se pregunta si la columna existe ANTES de pedirla. El camino de escritura ya lo hacía
+  // con `hayColumnaVinculo()`; este no, y en una base sin esa migración el `select`
+  // fallaba, `mov` venía vacío y el borrado contestaba "el movimiento ya no existe" sobre
+  // un movimiento que estaba ahí. Lo encontró la prueba del circuito el 30/11/2026.
+  const hayVinculo = await hayColumnaVinculo(supabase)
+  const { data: mov, error: errorLectura } = await (supabase as any)
+    .from('movimientos_caja')
+    .select(hayVinculo ? 'id,vinculo' : 'id')
+    .eq('id', movimientoId).maybeSingle()
+  if (errorLectura) return { error: `No se pudo leer el movimiento: ${errorLectura.message}` }
   if (!mov) return { error: 'El movimiento ya no existe' }
 
-  const vinculo = (mov as { vinculo?: string | null }).vinculo ?? null
+  const vinculo = hayVinculo ? ((mov as { vinculo?: string | null }).vinculo ?? null) : null
   let avisoDiario: string | undefined
 
   if (vinculo) {
