@@ -401,6 +401,30 @@ export function validarChequesDelAlta(cheques: ChequeNuevo[], nominal: number): 
   return null
 }
 
+/**
+ * ¿Los cheques elegidos para entregar cierran contra la operación?
+ *
+ * Es la regla espejo de `validarChequesDelAlta`: cuando el cheque ENTRA, su suma tiene que
+ * dar el nominal; cuando SALE, la suma de los que se entregan tiene que dar la pata de
+ * CHEQUES del movimiento. Si no cierra, la cartera y la caja quedan diciendo cosas
+ * distintas sin que nada falle.
+ *
+ * Devuelve el motivo del rechazo o `null` si está bien. La usan el FORMULARIO —para avisar
+ * mientras se carga— y el SERVIDOR —para no confiar en el navegador—, una sola definición
+ * para que no se puedan separar.
+ */
+export function validarChequesEntregados(
+  importes: readonly number[],
+  montoCheques: number,
+): string | null {
+  if (!importes.length) return 'Elegí los cheques que entregás'
+  const suma = importes.reduce((a, v) => a + (Number(v) || 0), 0)
+  if (Math.abs(suma - montoCheques) > 0.005)
+    return `Los cheques elegidos suman ${pesosExacto(suma)} y la operación entrega `
+      + `${pesosExacto(montoCheques)}`
+  return null
+}
+
 /** El nominal de la operación: lo que suman los cheques, no un número que se tipea. */
 export const sumaDeCheques = (cheques: ChequeNuevo[]): number =>
   cheques.reduce((a, c) => a + (Number(c.importe) || 0), 0)

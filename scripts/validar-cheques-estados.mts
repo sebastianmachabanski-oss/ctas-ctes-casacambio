@@ -17,7 +17,7 @@
 import {
   ESTADOS, TRANSICIONES, puedeIr, esTerminal, esActivo, esRiesgo, muevePlata,
   estadoAnterior, concentracionPorLibrador, siguenSiendoRiesgo, DIAS_RECLAMO,
-  type Estado, type Cheque,
+  validarChequesEntregados, type Estado, type Cheque,
 } from '../src/lib/cheques'
 import { claseDeCheque, endososDisponibles, avisoDeEndoso } from '../src/lib/cheques-endoso'
 
@@ -263,6 +263,28 @@ const ev = (...estados: Estado[]) => estados.map(estado => ({ estado }))
     null, 'el echeq tampoco')
   assert(avisoDeEndoso(papel(null, '2027-01-15')) !== null,
     'sin fecha de emisión avisa que no se puede saber')
+}
+
+// ── 8. Los cheques que una operación entrega ──────────────────────────────
+// Es la regla espejo del alta: cuando el cheque entra, su suma define el nominal; cuando
+// sale, la suma de los elegidos tiene que dar la pata de CHEQUES del movimiento. Si no
+// cierra, la cartera y la caja dicen cosas distintas sin que nada falle.
+{
+  console.log('\n── Cheques entregados en una operación ──')
+  assertIgual(validarChequesEntregados([100_000, 50_000], 150_000), null,
+    'dos cheques que suman lo que entrega la operación')
+  assertIgual(validarChequesEntregados([150_000], 150_000), null, 'o uno solo')
+
+  assert(validarChequesEntregados([], 150_000) !== null, 'sin elegir ninguno no se puede')
+  assert(validarChequesEntregados([100_000], 150_000) !== null, 'de menos tampoco')
+  assert(validarChequesEntregados([100_000, 100_000], 150_000) !== null, 'ni de más')
+
+  // Medio centavo: los importes son numeric(18,2), así que cualquier diferencia real es
+  // de al menos un centavo. No es una tolerancia de negocio.
+  assertIgual(validarChequesEntregados([150_000.004], 150_000), null,
+    'la coma flotante no cuenta como descuadre')
+  assert(validarChequesEntregados([150_000.02], 150_000) !== null,
+    'dos centavos sí: eso es un error de carga')
 }
 
 console.log(`\n${ok} OK, ${fail} fallidas`)

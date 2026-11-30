@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AltaCheques from '@/components/cheques/AltaCheques'
+import SeleccionarCheques from '@/components/cheques/SeleccionarCheques'
 import { validarChequesDelAlta, sumaDeCheques, type ChequeNuevo } from '@/lib/cheques'
 import { plazoPromedio, mensualDesdeCotizacion, cotizacionDesdeMensual } from '@/lib/cheques-tasa'
 import { useRouter } from 'next/navigation'
@@ -290,6 +291,28 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
     }
   }, [form])
 
+  // ── CHEQUES QUE SALEN (30/11/2026) ──────────────────────────────────────
+  //
+  // Una casa de cambio puede pagar una compra de moneda entregando cheques: COMPRA
+  // DOLARES contra CHEQUES. Esa operación ya funcionaba, pero no había forma de decir
+  // CUÁLES cheques se entregaban, así que seguían en la cartera y en el calendario de
+  // vencimientos para siempre.
+  //
+  // La condición la da el MOTOR y no una lista de operaciones escrita a mano: si la pata
+  // de CHEQUES del movimiento es negativa, salen cheques. Así cualquier combinación
+  // nueva que los haga salir queda cubierta sola.
+  const entregaCheques = preview.tipo === 'ok' ? -(preview.valores['CHEQUES'] ?? 0) : 0
+  const esEntregaCheques = entregaCheques > 0
+
+  const [chequesEntregados, setChequesEntregados] = useState<string[]>([])
+  const [garantiaEntrega, setGarantiaEntrega] = useState(true)
+
+  // Al dejar de entregar cheques la selección se vacía, por el mismo motivo que la lista
+  // del alta: si no, quedaría colgada e iría en el envío de una operación que no los lleva.
+  useEffect(() => {
+    if (!esEntregaCheques && chequesEntregados.length) setChequesEntregados([])
+  }, [esEntregaCheques, chequesEntregados.length])
+
   // Valor en USD de la operación: pata en dólares directa, o la pata mayor convertida
   // con las cotizaciones de referencia (pesos / euros / reales) o la paridad de la libra.
   const usdOperado = useMemo(() => {
@@ -450,6 +473,10 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
     }
     if (cotizacionRequerida && (!form.cotizacion || isNaN(Number(form.cotizacion)) || Number(form.cotizacion) <= 0))
       return 'La cotización es obligatoria para operaciones de Compra/Venta'
+    // La suma de los cheques elegidos tiene que dar la pata de CHEQUES del movimiento.
+    // Es la regla espejo del alta y el servidor la vuelve a verificar.
+    if (esEntregaCheques && !chequesEntregados.length)
+      return 'Elegí los cheques que entregás en esta operación'
     return null
   }
 
@@ -478,6 +505,9 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
       // explícita. El navegador no es donde se defiende una regla.
       confirmo_caja_cta_cte: confirmoCaja,
       ...(esAltaCheques ? { cheques } : {}),
+      ...(esEntregaCheques
+        ? { cheques_entregados: chequesEntregados, cheques_con_garantia: garantiaEntrega }
+        : {}),
     }
 
     setStep('supabase')
@@ -558,6 +588,8 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
     setForm(formPorDefecto())
     setCheques([])
     setTasaTipeada('')
+    setChequesEntregados([])
+    setGarantiaEntrega(true)
     // El buscador de cliente guarda su texto aparte: sin esto el campo seguía mostrando
     // el nombre anterior con la cuenta ya vacía.
     setClienteQuery('')
@@ -870,15 +902,28 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
         </div>
       </div>
 
-      {/* Los cheques de un descuento. Aparece solo en una COMPRA de CHEQUES, que es la
-          operación que los trae: vender cheques es endosarlos, y eso se hace desde la
-          ficha del cheque. */}
+      {/* Los cheques de un descuento: la operación que los TRAE. */}
       {esAltaCheques && (
         <AltaCheques
           cheques={cheques}
           onChange={setCheques}
           fechaOperacion={form.fecha}
           deshabilitado={loading}
+        />
+      )}
+
+      {/* Los cheques que la operación ENTREGA. Aparece cuando el motor dice que la pata
+          de CHEQUES es negativa — típicamente una COMPRA de moneda pagada con cheques.
+          Endosarlos contra la cuenta de un proveedor o para pagar un gasto se hace desde
+          la ficha del cheque, que es otro circuito. */}
+      {esEntregaCheques && (
+        <SeleccionarCheques
+          monto={entregaCheques}
+          hoy={form.fecha}
+          elegidos={chequesEntregados}
+          onChange={setChequesEntregados}
+          conGarantia={garantiaEntrega}
+          onGarantia={setGarantiaEntrega}
         />
       )}
 

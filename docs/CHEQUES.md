@@ -449,10 +449,32 @@ pagó:
 |---|---|---|
 | Cancelar saldo de un proveedor con cuenta corriente | VENTA · CHEQUES → PESOS **+** CTA CTE · EGRESAN · PESOS | **hecho** |
 | Pagar un gasto | VENTA · CHEQUES → PESOS **+** GASTOS · PESOS | **hecho** |
-| Entregarlo como pago de una compra de moneda | COMPRA · DOLARES → CHEQUES, una sola fila | ya funciona por Nueva operación |
+| Entregarlo como pago de una compra de moneda | COMPRA · DOLARES → CHEQUES, una sola fila | **hecho** |
 
-El tercero no necesita este circuito: es una operación común con CHEQUES como moneda
-externa. Lo único que falta ahí es poder decir **cuáles** cheques se entregaron.
+### El tercer caso se resuelve en el alta, no en la ficha
+
+Pagar una compra de moneda con cheques **ya funcionaba**: es una operación común con
+CHEQUES como moneda externa, y el motor la calcula sin nada especial. Lo que faltaba era
+poder decir **cuáles** cheques se entregaban, así que seguían en la cartera y en el
+calendario de vencimientos para siempre.
+
+Ahora, en Nueva operación, aparece un selector de la cartera cuando corresponde. **La
+condición la da el motor y no una lista de operaciones escrita a mano**: si la pata de
+CHEQUES del movimiento es negativa, salen cheques. Cualquier combinación nueva que los
+haga salir queda cubierta sola.
+
+**No genera movimientos propios.** La operación ya tiene su pata de cheques; lo único que
+falta es sacarlos de la cartera, marcarlos `endosado` y dejar la referencia al movimiento.
+Por eso este caso es más simple que los otros dos, no más complejo.
+
+**La regla espejo del alta:** cuando el cheque entra, la suma de los cheques define el
+nominal de la operación; cuando sale, la suma de los elegidos tiene que dar la pata de
+CHEQUES. Lo valida el formulario y lo vuelve a validar el servidor, contra el estado real
+de cada cheque: entre que se dibujó la lista y se apretó guardar, otro operador pudo mover
+alguno.
+
+Una operación **no puede traer y entregar cheques a la vez**. Son dos cosas distintas y
+mezclarlas en una fila haría que la suma no pudiera cerrar contra nada.
 
 Los dos primeros comparten todo salvo la contrapartida. En los dos el cheque sale y entran
 los mismos pesos, que salen enseguida, así que **la caja de pesos no se mueve**:
