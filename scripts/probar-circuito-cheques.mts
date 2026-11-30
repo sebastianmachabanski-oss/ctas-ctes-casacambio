@@ -73,16 +73,25 @@ function assertCasi(actual: number, esperado: number, msg: string) {
     `esperado ${redondo(esperado)}, dio ${redondo(actual)}`)
 }
 
-/** Suma las columnas de caja de TODO lo que escribió esta corrida. */
-async function sumasDeLaPrueba(): Promise<{ cheques: number; pesos: number; filas: number }> {
+/**
+ * Suma las columnas de caja de TODO lo que escribió esta corrida.
+ *
+ * `resultado` es pesos MÁS cuenta corriente, y no solo pesos: cuando una operación se
+ * liquida contra la cuenta de un cliente —el endoso a un proveedor, el débito de un
+ * rechazo— la ganancia no está en el cajón sino en la deuda que bajó. Mirando solo
+ * `pesos` el endoso parecía una pérdida de 64.400.
+ */
+async function sumasDeLaPrueba(): Promise<
+  { cheques: number; pesos: number; cc: number; resultado: number; filas: number }
+> {
   const { data } = await db
-    .from('movimientos_caja').select('cheques,pesos').like('notas', `${SELLO}%`)
-  const filas = (data ?? []) as { cheques: number | null; pesos: number | null }[]
-  return {
-    cheques: filas.reduce((a, f) => a + (Number(f.cheques) || 0), 0),
-    pesos: filas.reduce((a, f) => a + (Number(f.pesos) || 0), 0),
-    filas: filas.length,
-  }
+    .from('movimientos_caja').select('cheques,pesos,cc_pesos').like('notas', `${SELLO}%`)
+  const filas = (data ?? []) as { cheques: number | null; pesos: number | null; cc_pesos: number | null }[]
+  const sum = (f: (x: typeof filas[number]) => number | null) =>
+    filas.reduce((a, x) => a + (Number(f(x)) || 0), 0)
+  const pesos = sum(f => f.pesos)
+  const cc = sum(f => f.cc_pesos)
+  return { cheques: sum(f => f.cheques), pesos, cc, resultado: pesos + cc, filas: filas.length }
 }
 
 /** Un cheque listo para el alta. */
@@ -272,7 +281,7 @@ try {
 
     const s = await sumasDeLaPrueba()
     assertCasi(s.cheques, 0, 'LA CAJA DE CHEQUES VOLVIÓ A CERO')
-    assertCasi(s.pesos, 18_000, 'quedaron 18.000 de ganancia en pesos (150.000 − 132.000)')
+    assertCasi(s.resultado, 18_000, 'quedaron 18.000 de ganancia (150.000 − 132.000)')
   }
 
   // ── 3. Rechazo resuelto en efectivo ─────────────────────────────────────
@@ -294,7 +303,8 @@ try {
     const s = await sumasDeLaPrueba()
     assertCasi(s.cheques - antes.cheques, 0, 'el cheque salió de la caja')
     // Pagó 72.000 por un cheque de 80.000 y el cliente le devolvió el nominal: ganó 8.000.
-    assertCasi(s.pesos - antes.pesos, 8_000, 'la casa ganó 8.000: cobró el nominal de lo que pagó 72.000')
+    assertCasi(s.resultado - antes.resultado, 8_000,
+      'la casa ganó 8.000: cobró el nominal de lo que pagó 72.000')
   }
 
   // ── 4. Rechazo incobrable ───────────────────────────────────────────────
@@ -317,7 +327,7 @@ try {
     const s = await sumasDeLaPrueba()
     assertCasi(s.cheques - antes.cheques, 0, 'el cheque salió de la caja')
     // Puso 51.000 y no recuperó nada: la pérdida tiene que ser exactamente eso.
-    assertCasi(s.pesos - antes.pesos, -51_000, 'LA PÉRDIDA ES LO QUE SE PUSO: 51.000')
+    assertCasi(s.resultado - antes.resultado, -51_000, 'LA PÉRDIDA ES LO QUE SE PUSO: 51.000')
 
     const { data: gasto } = await db
       .from('movimientos_caja').select('cliente,monto')
@@ -358,7 +368,10 @@ try {
     // Pagó 64.400 y canceló 66.500 de deuda: ganó 2.100. La caja de pesos no se mueve
     // (entran 66.500 por la salida y la cuenta corriente los toma), así que el neto en
     // pesos es solo lo que costó el cheque.
-    assertCasi(s.pesos - antes.pesos, 66_500 - 64_400, 'ganó 2.100: canceló 66.500 con un cheque de 64.400')
+    assertCasi(s.resultado - antes.resultado, 66_500 - 64_400,
+      'ganó 2.100: canceló 66.500 de deuda con un cheque que costó 64.400')
+    assertCasi(s.cc - antes.cc, 66_500, 'la deuda del proveedor bajó 66.500')
+    assertCasi(s.pesos - antes.pesos, -64_400, 'y la caja de pesos solo perdió lo que costó el cheque')
 
     const { data: cc } = await db
       .from('movimientos_caja').select('cc_pesos').like('notas', `${SELLO} · endoso%`)
@@ -385,7 +398,7 @@ try {
     const s = await sumasDeLaPrueba()
     assertCasi(s.cheques - antes.cheques, 0, 'el cheque salió de la caja')
     // Lo tomó al 0,88 y lo vendió al 0,93: la diferencia entre los dos descuentos.
-    assertCasi(s.pesos - antes.pesos, 120_000 * (0.93 - 0.88),
+    assertCasi(s.resultado - antes.resultado, 120_000 * (0.93 - 0.88),
       'LA GANANCIA ES LA DIFERENCIA DE DESCUENTOS: 6.000')
   }
 
@@ -404,7 +417,7 @@ try {
 
     const s = await sumasDeLaPrueba()
     assertCasi(s.cheques - antes.cheques, 0, 'el cheque salió de la caja')
-    assertCasi(s.pesos - antes.pesos, 0,
+    assertCasi(s.resultado - antes.resultado, 0,
       'NO HAY RESULTADO: devolvió exactamente lo que se le adelantó')
   }
 
@@ -424,9 +437,19 @@ try {
 
     const despues = await sumasDeLaPrueba()
     assert(despues.filas === antes.filas - 1, 'se fue de `movimientos_caja`')
+
+    // La fila gemela se ubica por `vinculo`. Sin esa columna no hay forma de encontrarla
+    // sin adivinar por contenido, y el borrado AVISA en vez de hacerlo: eso también es
+    // comportamiento correcto, así que la prueba acepta las dos salidas mientras una de
+    // las dos ocurra.
     const { data: dia } = await db
       .from('diario').select('id').like('notas', `${SELLO} · a deshacer%`)
-    assert(((dia ?? []) as any[]).length === 0, 'y también de `diario`')
+    const quedo = ((dia ?? []) as any[]).length
+    const aviso = !('error' in res) && !!res.avisoDiario
+    assert(quedo === 0 || aviso,
+      'se fue de `diario`, o se avisó por qué no se pudo',
+      quedo > 0 && !aviso ? 'quedó la fila y nadie avisó' : undefined)
+    if (aviso) console.log('      (sin columna `vinculo`: el borrado avisó, como corresponde)')
   }
 
   // ── Cierre ──────────────────────────────────────────────────────────────
@@ -436,7 +459,7 @@ try {
     assertCasi(s.cheques, 0, 'TODOS LOS CHEQUES SALIERON DE LA CAJA')
     // 18.000 (alta A) + 8.000 (rechazo) − 51.000 (incobrable) + 2.100 (endoso)
     //   + 6.000 (venta) + 0 (devolución)
-    assertCasi(s.pesos, 18_000 + 8_000 - 51_000 + 2_100 + 6_000,
+    assertCasi(s.resultado, 18_000 + 8_000 - 51_000 + 2_100 + 6_000,
       'el resultado acumulado es el esperado')
   }
 } finally {

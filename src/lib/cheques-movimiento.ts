@@ -186,6 +186,18 @@ async function registrarMovimientoDeCheques(
  *
  * `EGRESAN` y no `INGRESAN`: en la planilla un EGRESAN deja la cuenta en POSITIVO, que es
  * el cliente debiéndole a la casa. El signo lo pone el motor, nunca se arma a mano.
+ *
+ * ── LA MONEDA EXTERNA VA, AUNQUE PAREZCA REDUNDANTE ────────────────────────
+ * Con `externo: ''` el motor devuelve SOLO la pata de caja: saca los pesos del cajón y no
+ * toca la cuenta del cliente. Es decir, exactamente lo contrario de lo que esta función
+ * existe para hacer. Con `externo: 'PESOS'` devuelve las dos patas, que es lo que hace la
+ * planilla y lo que manda el alta cuando el operador carga un movimiento de cuenta
+ * corriente — ahí la moneda externa es obligatoria y nunca viaja vacía.
+ *
+ * Lo encontró la prueba del circuito el 30/11/2026: el endoso contra la cuenta de un
+ * proveedor movía la caja de pesos y dejaba la deuda intacta, sin que nada fallara.
+ * (Ojo: en GASTOS es al revés y el vacío es lo correcto — ahí no hay contrapartida y es
+ * lo que le da la cuenta "CAJA" al movimiento.)
  */
 export async function registrarEgresoCuenta(
   supabase: SupabaseClient<any, any, any>,
@@ -197,7 +209,7 @@ export async function registrarEgresoCuenta(
   let impacto: { cuenta: string | null; valores: Record<string, number> }
   try {
     impacto = calcularMovimiento({
-      tipo: 'CTA CTE', operacion: 'EGRESAN', propio: 'PESOS', externo: '',
+      tipo: 'CTA CTE', operacion: 'EGRESAN', propio: 'PESOS', externo: 'PESOS',
       monto: s.monto, cotizacion: null, costoPorcentaje: null,
     })
   } catch (e: any) {
@@ -221,7 +233,7 @@ export async function registrarEgresoCuenta(
     ...conVinculo, ...comunes,
     evento: s.referencia,
     cuenta_cte: s.cuenta.trim(),
-    concepto: 'PESOS',
+    concepto: 'PESOS → PESOS',
     detalle: 'C',
     moneda: 'PESOS',
     creado_por: s.autor,
@@ -235,7 +247,9 @@ export async function registrarEgresoCuenta(
     op: 'C',
     cliente: s.cuenta.trim(),
     propio: 'PESOS',
-    externo: null,
+    // Igual que el cálculo: la fila guarda la misma moneda externa con la que se calculó,
+    // o la pantalla de Transacciones mostraría una operación distinta de la que se hizo.
+    externo: 'PESOS',
     cot: null,
     cot_efectiva: 1,
     cuenta: impacto.cuenta,
