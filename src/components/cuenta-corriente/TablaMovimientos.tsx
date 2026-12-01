@@ -1,5 +1,7 @@
 'use client'
 
+import { refDeMovimiento } from '@/lib/referencia'
+
 type DiarioRow = {
   id: string; fecha: string; cuenta_cte: string; operacion: string
   concepto: string | null; evento: string | null; notas?: string | null
@@ -7,11 +9,9 @@ type DiarioRow = {
   cc_euros: number | null; cc_reales: number | null; cc_libras: number | null
 }
 
-// La referencia del movimiento: el sync la deja en `evento` y el alta de la app la
-// escribia solo en `notas`. Se miran las dos para que los movimientos ya cargados no
-// aparezcan sin referencia (1/9/2026).
-const ref = (m: { evento: string | null; notas?: string | null }) =>
-  (m.evento ?? '').trim() || (m.notas ?? '').trim() || null
+// La referencia del movimiento. Mira `evento` y `notas` —el sync usa uno y el alta vieja
+// de la app el otro— y recorta el id técnico que el circuito de cheques deja al final.
+const ref = refDeMovimiento
 
 function fmt(v: number | null, sym: string) {
   if (!v || v === 0) return null
