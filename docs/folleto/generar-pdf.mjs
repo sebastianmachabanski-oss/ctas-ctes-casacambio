@@ -6,6 +6,8 @@
  * hoja de estilos de impresión. Así no hay dos copias del texto que se puedan desfasar.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 /**
  * Playwright: el del proyecto si está instalado, y si no el que trae el entorno de
@@ -27,8 +29,11 @@ const chromium = await cargarChromium()
 
 // Todo se resuelve contra la carpeta del script, no contra el directorio desde el que se
 // lo invoca: `node docs/folleto/generar-pdf.mjs` tiene que funcionar desde la raíz.
-const AQUI = new URL('.', import.meta.url).pathname
-const fuente = readFileSync(AQUI + 'folleto.html', 'utf8')
+//
+// `fileURLToPath` y no `.pathname`: en Windows esa propiedad devuelve "/C:/dev/..." —con
+// la barra de más adelante de la letra de unidad— y `readFileSync` no encuentra nada.
+const AQUI = fileURLToPath(new URL('.', import.meta.url))
+const fuente = readFileSync(join(AQUI, 'folleto.html'), 'utf8')
 
 // La hoja de Google Fonts se deja; el resto de la cabecera del artefacto no va.
 const linkFuentes = fuente.match(/<link rel="stylesheet" href="https:\/\/fonts\.googleapis[^>]*>/)?.[0] ?? ''
@@ -159,14 +164,16 @@ function sinPrecios(html) {
 const navegador = await chromium.launch()
 
 async function aPdf(contenido, archivo, extra = '') {
-  const temporal = AQUI + archivo.replace(/\.pdf$/, '.html')
+  const temporal = join(AQUI, archivo.replace(/\.pdf$/, '.html'))
   writeFileSync(temporal, documento(contenido, extra))
   const pagina = await navegador.newPage()
   // 'light' a la fuerza: un PDF tiene una sola apariencia y la clara es la que se imprime.
   await pagina.emulateMedia({ colorScheme: 'light', media: 'print' })
-  await pagina.goto(`file://${temporal}`, { waitUntil: 'networkidle' })
+  // `pathToFileURL` arma la URL del archivo como corresponda en cada sistema: pegarle
+  // "file://" a una ruta de Windows da algo que el navegador no abre.
+  await pagina.goto(pathToFileURL(temporal).href, { waitUntil: 'networkidle' })
   await pagina.pdf({
-    path: AQUI + archivo,
+    path: join(AQUI, archivo),
     format: 'A4',
     printBackground: true,
     margin: { top: 0, right: 0, bottom: 0, left: 0 },
