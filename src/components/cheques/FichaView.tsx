@@ -126,6 +126,26 @@ export default function FichaView({ cheque, eventos, origen, cuentas, hoy, image
   const ofrecibles = posibles.filter(d =>
     !soloPorOperacion(d) && !(d === 'devuelto' && cheque.estado === 'rechazado'))
 
+  // CUÁL ES LA ACCIÓN PRINCIPAL DESDE ACÁ (2/12/2026).
+  //
+  // Todos los botones ofrecidos se pueden apretar —lo que no se puede no se dibuja—, pero
+  // no todos son igual de probables. El que corresponde al curso normal del cheque va
+  // lleno; los demás, delineados. Con todos iguales había que leer los cinco para elegir.
+  //
+  // Desde `rechazado` el principal es "Resolver el rechazo", que no es una transición y se
+  // dibuja aparte: por eso acá queda en null y los otros dos quedan delineados.
+  const PRINCIPAL: Partial<Record<Estado, Estado>> = {
+    en_cartera: 'depositado',   // lo normal es depositarlo; cobrarlo en ventanilla es la variante
+    depositado: 'acreditado',   // el banco pagó
+    endosado: 'rechazado',      // lo único que puede pasarle a un cheque que ya salió
+    vendido: 'rechazado',
+  }
+  // El deshacer es la única salida de `acreditado` e `incobrable`: si hay uno solo, ese es
+  // el principal, sin tener que escribirlo en la tabla.
+  const principal = ofrecibles.length === 1 && (deshacerCobro || deshacerBaja)
+    ? ofrecibles[0]
+    : PRINCIPAL[cheque.estado] ?? null
+
   // A qué tasa se tomó este documento. Sale de la operación que lo trajo; devuelve null
   // si esa operación no está o no tiene de dónde sacar el costo, y entonces el bloque no
   // se dibuja en vez de mostrar ceros.
@@ -456,7 +476,9 @@ export default function FichaView({ cheque, eventos, origen, cuentas, hoy, image
                 </button>
               )}
               {ofrecibles.map(destino => (
-                <button key={destino} className="chip" disabled={!!enviando}
+                <button key={destino}
+                  className={destino === principal ? 'btn-primary' : 'chip chip-accion'}
+                  disabled={!!enviando}
                   onClick={() => {
                     // El endoso tiene su propio panel: hay que preguntar a quién, por
                     // cuánto y si la casa queda como garante. Un botón no las puede
@@ -476,7 +498,12 @@ export default function FichaView({ cheque, eventos, origen, cuentas, hoy, image
                       ? `Deshacer el cobro (vuelve a ${ESTADO_LABEL[destino].toLowerCase()})`
                       : deshacerBaja
                         ? 'Deshacer la baja (vuelve a rechazado)'
-                        : ACCION[destino]}
+                        /* Acreditar un cheque que nunca se depositó es cobrarlo por
+                           ventanilla. Es la misma transición, pero "Marcar acreditado" no
+                           le dice nada a quien acaba de volver del banco con la plata. */
+                        : destino === 'acreditado' && cheque.estado === 'en_cartera'
+                          ? 'Cobrar por ventanilla'
+                          : ACCION[destino]}
                 </button>
               ))}
             </>

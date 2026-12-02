@@ -22,7 +22,10 @@ import CarteraView from '@/components/cheques/CarteraView'
 // de cheques, no cientos de miles: traerla entera es barato y es la única forma de que
 // esos números signifiquen algo.
 //
-// El LISTADO, en cambio, se corta: nadie mira más de los próximos cincuenta vencimientos.
+// El LISTADO se corta a los cincuenta vencimientos más cercanos, pero el corte lo hace la
+// PANTALLA y no esta consulta: los filtros por número, librador, banco e importe tienen que
+// buscar en toda la cartera. Cortar antes de filtrar daría un buscador que solo encuentra
+// lo que ya estaba a la vista, que es la forma más silenciosa de no servir para nada.
 
 export const dynamic = 'force-dynamic'
 
@@ -30,7 +33,7 @@ const COLUMNAS = 'id,numero,importe,fecha_pago,fecha_emision,estado,tipo,librado
   + 'cuit_librador,banco,sucursal,cuenta,cmc7,id_echeq,archivo_url,notas,movimiento_id,'
   + 'endoso_con_garantia'
 
-/** Cuántos vencimientos se listan. El resto se ve filtrando. */
+/** Cuántos vencimientos se listan DESPUÉS de aplicar los filtros de la pantalla. */
 const DEL_LISTADO = 50
 
 /** Las solapas de arriba. La clave viaja en la URL. */
@@ -80,7 +83,7 @@ export default async function ChequesPage({ searchParams }: {
     // Sin la migración corrida la tabla no existe. Se avisa en pantalla en vez de
     // reventar: es exactamente lo que pasa en una instalación que todavía no la corrió.
     if (error) return <CarteraView sinTabla error={error.message} hoy={hoy} filtro={filtro}
-      cheques={[]} resumen={null} concentracion={[]} tasa={null} total={0} />
+      cheques={[]} resumen={null} concentracion={[]} tasa={null} tope={DEL_LISTADO} />
     const filas = ((data ?? []) as unknown) as Cheque[]
     for (const c of filas) todos.push({ ...c, importe: Number(c.importe) || 0 })
     if (filas.length < PAGE) break
@@ -124,8 +127,8 @@ export default async function ChequesPage({ searchParams }: {
 
   return (
     <CarteraView
-      cheques={lista.slice(0, DEL_LISTADO)}
-      total={lista.length}
+      cheques={lista}
+      tope={DEL_LISTADO}
       resumen={resumen}
       concentracion={concentracion}
       tasa={tasa}
