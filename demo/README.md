@@ -42,6 +42,27 @@ propósito, porque es parte de lo que se está mostrando.
 
 ---
 
+## Pendiente: falta un usuario OPERADOR en la base de demo (3/12/2026)
+
+Hoy la base de demostración tiene dos usuarios: el **superadmin** (`demo@ejemplo.com`) y
+el **cliente** (`cliente@ejemplo.com`). No hay ninguno con rol **operador**, y hace falta
+por dos razones distintas:
+
+- **Para probar.** Es el último caso del circuito de cheques que quedó sin verificar: qué
+  puede y qué no puede hacer un operador en la cartera. Conviene saberlo antes de que lo
+  pregunten, no durante una demostración.
+- **Para mostrar.** La pregunta "¿y qué ve mi empleado?" se contesta mucho mejor entrando
+  como operador que explicándola: se ve que el menú no tiene Ganancias, ni Usuarios, ni
+  Auditoría, y que no puede editar ni borrar transacciones. Es el mismo recurso que ya usa
+  el video al entrar como cliente.
+
+Se crea igual que los otros: con `scripts/reponer-clave.mts` sobre un usuario nuevo, y
+pasando `--sin-cambio-obligatorio`, que en una demostración es obligatorio — frenar el
+primer ingreso con el formulario de cambio de clave delante del interesado arruina el
+momento.
+
+---
+
 ## Los cuatro pasos
 
 ### 1. Instalar lo que hace falta (una sola vez)
