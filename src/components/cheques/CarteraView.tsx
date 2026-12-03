@@ -325,23 +325,6 @@ export default function CarteraView({
             </div>
           </div>
 
-          {/* El rango de fechas va acá arriba y no en la columna "Vence": son dos campos y
-              en el ancho de una celda quedan ilegibles. Mismo lugar que en Transacciones. */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <label className="tx-campo">
-              <span className="label" style={{ margin: 0, fontSize: 11, whiteSpace: 'nowrap' }}>Vence desde</span>
-              <input className="input" type="date" value={desde} onChange={e => setDesde(e.target.value)}
-                aria-label="Vence desde" style={{ fontSize: 12, padding: '4px 8px' }} />
-            </label>
-            <label className="tx-campo">
-              <span className="label" style={{ margin: 0, fontSize: 11, whiteSpace: 'nowrap' }}>hasta</span>
-              <input className="input" type="date" value={hasta} onChange={e => setHasta(e.target.value)}
-                aria-label="Vence hasta" style={{ fontSize: 12, padding: '4px 8px' }} />
-            </label>
-            {hayFiltro && (
-              <button className="chip" onClick={limpiarFiltros}>Limpiar filtros</button>
-            )}
-          </div>
           {/* ACREDITAR MUEVE PLATA, así que pide confirmación y fecha; depositar no, y
               por eso sigue siendo un solo clic. La confirmación dice el importe y a
               nombre de quién entra, que es lo que hay que leer antes de apretar. */}
@@ -400,6 +383,36 @@ export default function CarteraView({
                 </span>
               )}
             </div>
+          )}
+        </div>
+
+        {/* EL RANGO DE FECHAS, EN SU PROPIA BARRA (3/12/2026). Estaba dentro del
+            encabezado, al lado del título, y ahí los dos campos se apilaban contra él: el
+            encabezado ya carga el título, el subtítulo y los botones de acción. Acá entra
+            en un renglón y queda a la altura de la fila de filtros, que es con lo que se
+            usa. El rango no va en la columna "Vence" porque son dos campos y en el ancho
+            de una celda no se leen. */}
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap',
+          padding: '10px 16px', borderTop: '1px solid var(--ring)',
+        }}>
+          <span style={{
+            fontSize: 11, fontWeight: 700, letterSpacing: '.05em',
+            textTransform: 'uppercase', color: 'var(--muted)',
+          }}>Vence entre</span>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
+            <input className="input" type="date" value={desde} onChange={e => setDesde(e.target.value)}
+              aria-label="Vence desde" style={{ fontSize: 12, padding: '4px 8px', width: 150 }} />
+          </label>
+          <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>y</span>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
+            <input className="input" type="date" value={hasta} onChange={e => setHasta(e.target.value)}
+              aria-label="Vence hasta" style={{ fontSize: 12, padding: '4px 8px', width: 150 }} />
+          </label>
+          {hayFiltro && (
+            <button className="chip" style={{ marginLeft: 'auto' }} onClick={limpiarFiltros}>
+              Limpiar filtros
+            </button>
           )}
         </div>
 
