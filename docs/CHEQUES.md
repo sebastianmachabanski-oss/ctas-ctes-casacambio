@@ -720,23 +720,35 @@ pasada a mano en la app.
 > una salida leía `vinculo` sin preguntar si la columna existe, al revés que el camino de
 > escritura.
 
-## Pendientes que salieron de probar la app
+## Lo que salió de probar la app
 
-- **El botón principal de la cartera tiene que seguir a la selección** (30/11/2026). En la
-  solapa "Depositados" el botón azul sigue siendo "Depositar seleccionados" —apagado,
-  porque ahí nada se puede depositar— y "Acreditar" queda como un chip secundario al lado.
-  Está al revés: la acción principal de esa solapa es acreditar. El botón destacado
-  debería ser el que aplica a lo elegido, y el que no aplica no debería aparecer.
-- **Filtros en el listado de cheques** (30/11/2026). Hoy la cartera se recorre solapa por
-  solapa y nada más. Falta filtrar por librador, por banco, por rango de fecha de pago y
-  por importe.
-- **El link del listado tiene que ser el número de cheque** (30/11/2026). Hoy lo clickeable
-  es el librador, que es quien firmó y se repite en muchas filas. Lo que identifica a la
-  fila es el número.
-- **El curso del cheque se ordenaba por la fecha tipeada** (30/11/2026, CORREGIDO el mismo
+Todo lo de esta sección salió de usar la aplicación a mano, no de leer el código, y los
+cuatro quedaron resueltos. Se dejan escritos porque la razón de cada uno sigue valiendo
+para lo que se construya después.
+
+- **El botón principal tiene que seguir a la selección** (30/11/2026, resuelto el
+  2/12/2026). En la solapa "Depositados" el botón azul era "Depositar seleccionados",
+  apagado, porque ahí nada se puede depositar; el que aplicaba —acreditar— era un chip
+  gris al lado. La regla que quedó: **lo que no se puede hacer ahora no se dibuja**, y hay
+  un solo botón lleno por pantalla, el del curso normal. El resto va delineado en el mismo
+  color (`.chip-accion`): disponible, sin competir. Un botón apagado obliga a adivinar por
+  qué, y esa pregunta no tiene respuesta en pantalla.
+- **Filtros en el listado** (30/11/2026, resuelto el 2/12/2026). Una fila de campos bajo el
+  encabezado, igual que en Transacciones: número y librador por coincidencia parcial, banco
+  y estado con lo que hay en la solapa, importe con la gramática de Transacciones (`>`/`<`
+  para rango) y el rango de fechas de vencimiento arriba de la tabla.
+  **El corte a cincuenta filas se mudó de la consulta a la pantalla.** Filtrar después de
+  cortar daría un buscador que solo encuentra lo que ya estaba a la vista, que es la forma
+  más silenciosa de no servir para nada. La selección también se limita a lo visible: si no,
+  el botón diría "Depositar 40" con siete filas en pantalla.
+- **El link es el número de cheque** (30/11/2026, resuelto el 2/12/2026). Era el librador,
+  que firma muchos cheques y se repite en media tabla. El número va segundo y es el link.
+- **El curso del cheque se ordenaba por la fecha tipeada** (30/11/2026, corregido el mismo
   día). Un hecho cargado con fecha anterior se leía antes del alta, y el deshacer —que mira
   el evento previo para saber de dónde vino el cobro— devolvía el cheque a *en cartera* en
-  vez de a *depositado*. Ahora el historial se ordena por `creado_en`.
+  vez de a *depositado*. Ahora el historial se ordena por `creado_en`: la secuencia de
+  estados es causal y ese orden es el de registro, pase lo que pase con las fechas que
+  tipea el operador.
 
 ## Lo que queda afuera de la primera versión
 
