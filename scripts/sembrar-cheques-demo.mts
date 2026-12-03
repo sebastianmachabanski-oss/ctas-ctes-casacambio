@@ -6,6 +6,8 @@
  *   npm run base demo                                           ← apuntar a la de demo
  *   npx tsx scripts/sembrar-cheques-demo.mts --confirmo-que-es-una-base-de-demo
  *
+ *   ...--confirmo-que-es-una-base-de-demo --reemplazar          ← borra lo que haya antes
+ *
  * Las credenciales salen del `.env.local`, que es el que `npm run base` deja apuntando a
  * la base elegida. Antes de escribir dice a qué proyecto va, para que se pueda frenar.
  *
@@ -31,44 +33,31 @@
  *      (`pareceBaseDeDemo`): una base real no tiene a "ACME CAMBIOS".
  *   3. Que la tabla `cheques` esté VACÍA. Si encuentra uno solo, aborta.
  * Ninguna alcanza por sí sola.
+ *
+ * ── VOLVER A SEMBRAR ───────────────────────────────────────────────────────
+ * `--reemplazar` levanta la tercera guarda: borra la cartera que haya y siembra de nuevo.
+ * Es para después de una prueba manual, que deja los cheques en estados que no se pueden
+ * mostrar. Las otras dos guardas siguen en pie, y antes de borrar dice qué va a borrar y
+ * espera cinco segundos.
+ *
+ * No borra solo los cheques: también los movimientos que generó el circuito —la operación
+ * que los trajo, los cobros, los endosos, los gastos de una baja—. Dejarlos sería peor que
+ * no borrar nada: la caja quedaría con cobros de cheques que ya no existen.
  */
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { createClient } from '@supabase/supabase-js'
 import { calcularMovimiento } from '../src/lib/motor-calculo'
 import { LIBRADORES, CUENTAS, pareceBaseDeDemo } from './elenco-demo'
 import { sumarDias, type Estado } from '../src/lib/cheques'
+import { credenciales } from './env-local'
 
-/**
- * Credenciales del `.env.local`, que es el que `npm run base` deja apuntando a la base
- * elegida. Tipearlas en la línea de comandos las deja en el historial de la terminal y
- * además invita a pegar la URL equivocada; así basta con elegir la base de demo antes.
- * Lo que ya venga en el ambiente gana: si alguien exporta las variables a propósito, esa
- * decisión manda.
- */
-function cargarEnvLocal(archivo = '.env.local') {
-  let texto: string
-  try { texto = readFileSync(resolve(process.cwd(), archivo), 'utf8') } catch { return }
-  for (const linea of texto.split(/\r?\n/)) {
-    const m = linea.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/)
-    if (!m) continue
-    const valor = m[2].trim().replace(/^(['"])(.*)\1$/, '$2')
-    if (process.env[m[1]] === undefined) process.env[m[1]] = valor
-  }
-}
-cargarEnvLocal()
-
-const URL = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL)?.trim().replace(/\/+$/, '')
-const KEY = process.env.SERVICE_ROLE_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY
+// Credenciales del `.env.local`; ver scripts/env-local.ts.
 const CONFIRMADO = process.argv.includes('--confirmo-que-es-una-base-de-demo')
 const VISTA_PREVIA = process.argv.includes('--vista-previa')
+/** Borra la cartera que haya antes de sembrar. Ver "VOLVER A SEMBRAR", arriba. */
+const REEMPLAZAR = process.argv.includes('--reemplazar')
 
 function salir(msg: string): never { console.error(`\n❌ ${msg}\n`); process.exit(1) }
 
-if (!VISTA_PREVIA && (!URL || !KEY)) salir(
-  'No se encontraron las credenciales de Supabase.\n'
-  + '   Se buscan en el `.env.local` del proyecto y después en el ambiente.\n'
-  + '   Corré el script desde la raíz, con `npm run base demo` hecho antes.')
 if (!VISTA_PREVIA && !CONFIRMADO) salir(
   'Falta la bandera --confirmo-que-es-una-base-de-demo\n'
   + '   Este script carga cheques FICTICIOS. Apuntado a la base de un cliente real,\n'
@@ -247,10 +236,18 @@ if (VISTA_PREVIA) {
 }
 
 // ── Las guardas que necesitan la base ─────────────────────────────────────
+/**
+ * Credenciales del `.env.local`, o del ambiente si están exportadas; ver
+ * scripts/env-local.ts. La vista previa sale antes de llegar acá, así que a esta altura
+ * siempre hacen falta.
+ */
+const cred = credenciales()
+if ('problema' in cred) salir(cred.problema)
+const db = createClient(cred.url, cred.key, { auth: { persistSession: false, autoRefreshToken: false } })
+
 // La referencia del proyecto no es secreta y es la última oportunidad de frenar si el
 // `.env.local` quedó apuntando a otra base.
-console.log(`\n🎯 proyecto ${URL!.replace(/^https?:\/\//, '').split('.')[0]}`)
-const db = createClient(URL!, KEY!, { auth: { persistSession: false, autoRefreshToken: false } })
+console.log(`\n🎯 proyecto ${cred.proyecto}`)
 
 const { data: cc, error: errorCuentas } = await db.from('cuentas_corrientes').select('nombre')
 if (errorCuentas) salir(`leyendo cuentas_corrientes: ${errorCuentas.message}`)
@@ -261,9 +258,90 @@ if (motivo) salir(`Esta base NO parece de demostración: ${motivo}\n`
 const { count, error: errorCount } = await db.from('cheques').select('id', { count: 'exact', head: true })
 if (errorCount) salir(`leyendo cheques: ${errorCount.message}\n`
   + '   ¿Corriste migrations/2026-11-22_cheques.sql en esta base?')
-if ((count ?? 0) > 0) salir(
-  `La tabla cheques ya tiene ${count} fila(s). Este script solo siembra sobre una cartera vacía,\n`
-  + '   para no duplicar. Vaciala a mano si querés volver a sembrar.')
+if ((count ?? 0) > 0 && !REEMPLAZAR) salir(
+  `La tabla cheques ya tiene ${count} fila(s). Este script siembra sobre una cartera vacía,\n`
+  + '   para no duplicar.\n'
+  + '   Agregá --reemplazar para borrar lo que haya y volver a sembrar.')
+
+/**
+ * Deja la cartera vacía: los cheques, sus eventos y TODO lo que el circuito les dejó en
+ * la caja.
+ *
+ * Borrar solo los cheques sería peor que no borrar nada. La caja quedaría con el cobro de
+ * un cheque que ya no existe, el gasto de una baja sin su cheque, y la operación que los
+ * trajo contando un nominal que no tiene respaldo — justo lo que `cheques_descuadrados()`
+ * sale a buscar.
+ *
+ * CÓMO SE ENCUENTRA LO QUE HAY QUE BORRAR
+ *   · La operación que trajo cada cheque está en `cheques.movimiento_id`.
+ *   · Todo lo demás lleva el ID DEL CHEQUE al final de la referencia, precisamente para
+ *     poder volver sobre él. Se busca por ese id en `movimientos_caja.notas` y en
+ *     `diario.evento`.
+ *   · La acreditación es la excepción: liquida varios cheques de un banco en una sola
+ *     fila, así que su referencia lleva los NÚMEROS y no un id. Se la busca por su texto,
+ *     que es fijo.
+ */
+async function vaciarCartera(): Promise<void> {
+  const { data: filas, error } = await db.from('cheques').select('id,numero,movimiento_id')
+  if (error) salir(`leyendo los cheques a borrar: ${error.message}`)
+  const cheques = ((filas ?? []) as unknown) as { id: string; numero: string; movimiento_id: string | null }[]
+
+  const ids = cheques.map(c => c.id)
+  const numeros = Array.from(new Set(cheques.map(c => c.numero).filter(Boolean)))
+  const movimientos = new Set<string>(
+    cheques.map(c => c.movimiento_id).filter((x): x is string => !!x))
+
+  // De a veinte: cada id son 36 caracteres y la condición viaja en la URL.
+  for (let i = 0; i < ids.length; i += 20) {
+    const condicion = ids.slice(i, i + 20).map(id => `notas.ilike.%${id}%`).join(',')
+    const { data, error: e } = await db.from('movimientos_caja').select('id').or(condicion)
+    if (e) salir(`buscando los movimientos del circuito: ${e.message}`)
+    for (const m of ((data ?? []) as { id: string }[])) movimientos.add(m.id)
+  }
+
+  // Las acreditaciones, por su texto fijo más el número del cheque.
+  const { data: acred, error: eAcred } = await db
+    .from('movimientos_caja').select('id,notas').ilike('notas', 'Acreditación de cheques%')
+  if (eAcred) salir(`buscando las acreditaciones: ${eAcred.message}`)
+  for (const m of ((acred ?? []) as { id: string; notas: string | null }[])) {
+    if (numeros.some(n => (m.notas ?? '').includes(n))) movimientos.add(m.id)
+  }
+
+  console.log(`\n🗑️  Hay ${cheques.length} cheque(s) y ${movimientos.size} movimiento(s) asociados.`)
+  console.log('   Se borran los dos. Si no es lo que querés, cortá ahora (Ctrl+C).')
+  for (let s = 5; s > 0; s--) {
+    process.stdout.write(`\r   borrando en ${s}… `)
+    await new Promise(r => setTimeout(r, 1000))
+  }
+  process.stdout.write('\r                      \r')
+
+  // El diario primero: sus filas apuntan al mismo hecho y se ubican por la misma
+  // referencia. Si quedaran, el saldo del cliente arrastraría un movimiento sin origen.
+  for (let i = 0; i < ids.length; i += 20) {
+    const condicion = ids.slice(i, i + 20).map(id => `evento.ilike.%${id}%`).join(',')
+    const { error: e } = await db.from('diario').delete().or(condicion)
+    if (e) salir(`borrando del diario: ${e.message}`)
+  }
+
+  const lista = Array.from(movimientos)
+  for (let i = 0; i < lista.length; i += 100) {
+    const { error: e } = await db.from('movimientos_caja').delete().in('id', lista.slice(i, i + 100))
+    if (e) salir(`borrando movimientos: ${e.message}`)
+  }
+
+  // Los eventos antes que los cheques: la clave foránea puede no borrar en cascada.
+  for (let i = 0; i < ids.length; i += 100) {
+    const trozo = ids.slice(i, i + 100)
+    const { error: eEv } = await db.from('cheques_eventos').delete().in('cheque_id', trozo)
+    if (eEv) salir(`borrando eventos de cheques: ${eEv.message}`)
+    const { error: eCh } = await db.from('cheques').delete().in('id', trozo)
+    if (eCh) salir(`borrando cheques: ${eCh.message}`)
+  }
+
+  console.log(`✅ Cartera vaciada: ${cheques.length} cheques y ${movimientos.size} movimientos.`)
+}
+
+if ((count ?? 0) > 0) await vaciarCartera()
 
 // ── Escritura ─────────────────────────────────────────────────────────────
 console.log('\n✍️  Escribiendo…')

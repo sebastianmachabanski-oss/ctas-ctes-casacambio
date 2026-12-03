@@ -1,15 +1,22 @@
 -- ============================================================================
 -- BOOTSTRAP — base completa desde cero
 --
--- GENERADO por scripts/generar-bootstrap.mts el 2026-10-16. NO EDITAR A MANO:
+-- GENERADO por scripts/generar-bootstrap.mts el 2026-11-30. NO EDITAR A MANO:
 -- el próximo que corra el generador pisa los cambios. Para modificarlo, tocá la
 -- migración correspondiente y volvé a generar.
 --
--- CÓMO SE USA: pegar entero en el SQL Editor de un proyecto Supabase NUEVO.
--- Es idempotente (todo va con `if not exists` / `create or replace`), así que
--- se puede correr dos veces sin romper nada.
+-- CÓMO SE USA: pegar entero en el SQL Editor de Supabase.
 --
--- Contiene 23 archivos. Quedan afuera 4:
+--   · En un proyecto NUEVO, lo levanta de cero.
+--   · En uno que YA TIENE DATOS, lo pone al día: agrega lo que falte y deja lo que
+--     esté. Es idempotente (todo va con `if not exists` / `create or replace` /
+--     `drop ... if exists` antes de crear), así que se puede correr las veces que
+--     haga falta. Los archivos que corrigen datos ya cargados quedan EXCLUIDOS a
+--     propósito, justamente para que correrlo sobre una base viva sea seguro.
+--
+-- Es la forma de mantener dos bases espejadas: se corre en las dos y quedan iguales.
+--
+-- Contiene 30 archivos. Quedan afuera 4:
 --   · 2026-07-06_ve_ganancias.sql
 --     SUPERADA por 2026-08-11_roles.sql, que elimina `ve_ganancias` y la reemplaza por el rol. Esa migración se protege con un `if exists` sobre la columna, así que funciona sin esta.
 --   · 2026-08-13_rollback_roles.sql
@@ -1943,4 +1950,624 @@ comment on function public.cta_cte_movimientos(text, date, date, text, integer, 
   'calculado. El acumulado se resuelve sobre la cuenta COMPLETA y recién después se '
   'aplica el filtro de fechas: el saldo de una fila es el de todo lo anterior, no el de '
   'lo que entró en pantalla.';
+
+
+-- ══════════════════════════════════════════════════════════════════════════
+-- migrations/2026-10-30_vinculo_diario.sql
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- VÍNCULO ENTRE `movimientos_caja` Y `diario`  (30/10/2026)
+--
+-- EL PROBLEMA
+-- Un movimiento de cuenta corriente vive en las dos tablas y hay que tocarlas a la par.
+-- Como no compartían ningún identificador, la fila gemela se buscaba por CONTENIDO:
+-- cuenta + fecha + operación + monto, desempatando por la referencia.
+--
+-- Esa búsqueda falla justo cuando más importa. Caso real de producción, 30/10/2026: se
+-- cargaron DOS ingresos de U$S 19.300 el mismo día en la misma cuenta, los dos sin
+-- referencia. Al borrar uno, la búsqueda encontró dos filas idénticas en `diario`, no se
+-- animó a elegir y no borró ninguna. El movimiento desapareció del listado y el saldo del
+-- cliente siguió contándolo — y ese saldo es lo que se le manda al cliente.
+--
+-- LA SOLUCIÓN
+-- Una columna `vinculo` con el mismo uuid en las dos filas, que escribe el alta. Deja de
+-- ser una deducción y pasa a ser un dato.
+--
+-- Es NULL en todo lo anterior a hoy y en todo lo que traiga la sincronización desde la
+-- planilla, que no tiene cómo conocerlo. Para esas filas se sigue usando la búsqueda por
+-- contenido de siempre, así que esto no rompe nada de lo que hoy funciona: solo agrega
+-- certeza donde antes había que adivinar.
+--
+-- SE PUEDE CORRER DOS VECES SIN PROBLEMA.
+-- ─────────────────────────────────────────────────────────────────────────
+
+alter table public.movimientos_caja add column if not exists vinculo uuid;
+alter table public.diario            add column if not exists vinculo uuid;
+
+comment on column public.movimientos_caja.vinculo is
+  'uuid compartido con la fila gemela de `diario`. Lo escribe el alta de la app. NULL en '
+  'lo cargado antes del 30/10/2026 y en lo que trae el sync desde la planilla: para esas '
+  'filas la gemela se sigue ubicando por contenido (ver src/lib/diario.ts).';
+
+comment on column public.diario.vinculo is
+  'uuid compartido con la fila gemela de `movimientos_caja`. Ver el comentario de esa '
+  'columna.';
+
+-- Los dos índices son parciales: la enorme mayoría de las filas históricas tienen el
+-- vínculo en NULL y no aportan nada al índice.
+create index if not exists idx_mcaja_vinculo  on public.movimientos_caja(vinculo) where vinculo is not null;
+create index if not exists idx_diario_vinculo on public.diario(vinculo)            where vinculo is not null;
+
+
+-- ══════════════════════════════════════════════════════════════════════════
+-- migrations/2026-11-19_cotizaciones_mercado.sql
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- Cotizaciones de MERCADO: el referencial externo contra el que se mide si se compró y
+-- se vendió bien. Nada de esto sale de los datos del sistema.
+--
+-- ES SEGURO CORRERLA DOS VECES: todo va con `if not exists` / `create or replace`, y las
+-- policies se borran antes de crearse.
+--
+-- ── POR QUÉ UNA COLUMNA `fuente` Y NO UNA TABLA POR SITIO ──────────────────
+-- Porque todavía no sabemos cuál sirve. El cliente mira dolarhoy, que NO tiene API y hay
+-- que leer scrapeando su HTML. El día que se eligió, dolarhoy y dolarapi —que sí es una
+-- API— daban exactamente el mismo blue (1.620 / 1.640) y el mismo oficial (1.535 / 1.585),
+-- con cinco minutos de diferencia entre lecturas. Si eso se sostiene un par de semanas, el
+-- lector de HTML sobra y se tira.
+--
+-- Así que se guardan las tres en paralelo y se mide, en vez de decidir por intuición:
+--   dolarhoy     la que mira el cliente. Intradiaria, compra y venta, dólar/euro/real.
+--   dolarapi     API, intradiaria, y la única con USDT —que dolarhoy no publica—.
+--   monitorargy  API con quince años de historia diaria. Una foto por la mañana, y solo
+--                la venta: no sirve para el momento, sí para llenar el pasado.
+--
+-- Cuando la medición decida, sacar una fuente es dejar de escribirla. La tabla no cambia.
+--
+-- ── POR QUÉ DOS FECHAS ─────────────────────────────────────────────────────
+-- `tomada_en` es cuándo la leímos nosotros. `actualizado` es cuándo dice LA FUENTE que se
+-- actualizó. Sin la segunda, una fuente congelada es indistinguible de un mercado quieto:
+-- las dos se ven como un valor que no cambia.
+
+create table if not exists public.cotizaciones_mercado (
+  id                bigserial primary key,
+  tomada_en         timestamptz not null default now(),
+  fuente            text        not null,
+  -- Moneda normalizada entre fuentes: cada sitio la nombra distinto —la página del blue de
+  -- dolarhoy se titula "Dólar Libre"— y sin esto no se pueden comparar.
+  clave             text        not null,
+  compra            numeric(18,4),
+  -- Nulo a propósito en monitorargy, que publica un solo valor y declara que es la venta.
+  -- Inventar la compra restándole un spread sería fabricar un dato de mercado.
+  venta             numeric(18,4),
+  actualizado       timestamptz,
+  -- El texto crudo tal como lo publica la fuente ("19/11/26 06:24 PM"). Para diagnosticar
+  -- el día que la conversión de fecha empiece a dar cualquier cosa.
+  actualizado_texto text,
+  creado_at         timestamptz not null default now()
+);
+
+comment on table public.cotizaciones_mercado is
+  'Cotizaciones de referencia de fuentes externas (dolarhoy, dolarapi, monitorargy). '
+  'Se guardan las tres en paralelo para medir cuánto se separan. Ver src/lib/cotizaciones.';
+comment on column public.cotizaciones_mercado.tomada_en is 'Cuándo la leímos nosotros.';
+comment on column public.cotizaciones_mercado.actualizado is
+  'Cuándo dice la FUENTE que se actualizó. Es lo que delata una fuente congelada.';
+
+-- Solo se escribe cuando el valor CAMBIÓ respecto de la última fila de esa fuente y esa
+-- moneda (lo decide quien escribe, no la base). Una foto cada 15 minutos durante un año
+-- serían cientos de miles de filas casi todas repetidas; así la tabla es la historia de
+-- los cambios, que además es lo que se quiere consultar.
+create index if not exists idx_cotiz_clave_fecha
+  on public.cotizaciones_mercado (clave, tomada_en desc);
+create index if not exists idx_cotiz_fuente_clave_fecha
+  on public.cotizaciones_mercado (fuente, clave, tomada_en desc);
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- Permisos
+-- ─────────────────────────────────────────────────────────────────────────
+-- Lectura para el staff: es un dato de referencia, no hay nada sensible. ESCRITURA PARA
+-- NADIE: la única que escribe es la función programada, que usa el service role y no pasa
+-- por las policies. Sin policy de insert, ningún usuario puede meter una cotización a mano
+-- y hacerla pasar por dato de mercado.
+alter table public.cotizaciones_mercado enable row level security;
+
+drop policy if exists "Staff lee cotizaciones de mercado" on public.cotizaciones_mercado;
+drop policy if exists "Staff lee cotizaciones de mercado" on public.cotizaciones_mercado;
+create policy "Staff lee cotizaciones de mercado"
+  on public.cotizaciones_mercado for select
+  using (public.es_staff());
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- Verificación
+-- ─────────────────────────────────────────────────────────────────────────
+-- Tiene que devolver la tabla con sus dos índices y una sola policy, de select.
+select
+  (select count(*) from information_schema.tables
+    where table_schema = 'public' and table_name = 'cotizaciones_mercado')  as tabla,
+  (select count(*) from pg_indexes
+    where schemaname = 'public' and tablename = 'cotizaciones_mercado')     as indices,
+  (select count(*) from pg_policies
+    where schemaname = 'public' and tablename = 'cotizaciones_mercado')     as policies;
+
+
+-- ══════════════════════════════════════════════════════════════════════════
+-- migrations/2026-11-22_cheques.sql
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- CHEQUES COMO INSTRUMENTO, NO COMO MONEDA (22/11/2026).
+--
+-- ── QUÉ PROBLEMA RESUELVE ─────────────────────────────────────────────────
+-- Hoy un cheque es un importe en la columna CHEQUES de `movimientos_caja`. Eso
+-- alcanza para el margen del descuento —la cartera se valúa a nominal y la ganancia
+-- se reconoce al tomar el documento, criterio del 11/8/2026— pero no para contestar
+-- la pregunta que hace una casa que descuenta cheques: QUÉ cheques tengo, CUÁNDO
+-- vencen y EN QUÉ ESTADO están.
+--
+-- Mil dólares son mil dólares. Un cheque es un objeto específico: librador, banco,
+-- número, importe, fecha de pago y un estado que cambia en el tiempo. Un importe en
+-- una columna no puede guardar eso por más bien que se lea la foto.
+--
+-- ── LAS DOS TABLAS ────────────────────────────────────────────────────────
+--   `cheques`          el instrumento, colgado de la operación que lo trajo
+--   `cheques_eventos`  su curso: cómo llegó al estado en el que está
+--
+-- Una operación trae N cheques: el cliente llega con cinco y se lleva un solo pago.
+-- Por eso los cheques cuelgan del movimiento y no al revés.
+--
+-- ── LA PLATA NO SE DUPLICA ────────────────────────────────────────────────
+-- Los importes siguen viviendo en `movimientos_caja`. Estas tablas guardan el
+-- instrumento, no una segunda contabilidad. `cheques_descuadrados()` existe para
+-- avisar si las dos se despegan, que es la misma clase de regla que valida
+-- `scripts/validar-posicion.mts`: dos lugares que muestran lo mismo y tienen que
+-- coincidir.
+--
+-- ── ESTAS FILAS NACEN EN LA APP ───────────────────────────────────────────
+-- Igual que USDT, el Sheet no las tiene y no las va a tener. En una instancia con
+-- sync activo queda pendiente decidir qué pasa si el sync reescribe el movimiento al
+-- que un cheque está atado. No se resuelve acá: hoy ese caso no existe (el cliente
+-- actual no opera cheques y los clientes nuevos no tienen planilla).
+--
+-- Es SEGURO correr esta migración dos veces.
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- 1. El instrumento
+-- ═════════════════════════════════════════════════════════════════════════
+create table if not exists public.cheques (
+  id            uuid primary key default gen_random_uuid(),
+
+  -- De qué operación vino. RESTRICT y no CASCADE a propósito: borrar un movimiento
+  -- que tiene cheques con historia (depositado, rechazado) se llevaría el registro
+  -- sin avisar, que es exactamente el accidente que ya pasó con `diario` el
+  -- 1/9/2026. Que falle, y que lo resuelva la pantalla diciendo por qué.
+  movimiento_id uuid not null references public.movimientos_caja(id) on delete restrict,
+
+  -- 'papel' y 'echeq' son el MISMO instrumento con distinta puerta de entrada: los
+  -- campos que importan (librador, importe, fecha de pago, estado) son los mismos, y
+  -- separarlos en dos tablas duplicaría el calendario, los estados, las alertas y
+  -- todos los reportes. Lo que cambia es de dónde salen los datos.
+  tipo          text not null default 'papel',
+  estado        text not null default 'en_cartera',
+
+  -- El instrumento
+  numero        text not null,
+  importe       numeric(18,2) not null,
+  fecha_emision date,
+  -- La fecha que arma el calendario. En un cheque "al día" es igual a la de emisión:
+  -- no es un caso aparte, es el mismo modelo con el calendario vacío.
+  fecha_pago    date not null,
+
+  -- Quién lo libró. `cuit_librador` es lo que permite medir concentración, que es el
+  -- riesgo real del negocio: no importa tener muchos cheques, importa tener muchos
+  -- del mismo.
+  librador      text,
+  cuit_librador text,
+  banco         text,
+  sucursal      text,
+  cuenta        text,
+
+  -- De dónde salieron los datos
+  cmc7          text,   -- solo papel: la banda de abajo, la parte legible a máquina
+  id_echeq      text,   -- solo echeq: el identificador de COELSA
+  archivo_url   text,   -- la foto del cheque o el archivo del echeq
+  origen_datos  text not null default 'manual',
+
+  notas         text,
+  creado_en     timestamptz not null default now(),
+  creado_por    uuid references auth.users(id),
+
+  constraint cheques_tipo_ok     check (tipo in ('papel', 'echeq')),
+  constraint cheques_estado_ok   check (estado in
+    ('en_cartera', 'depositado', 'acreditado', 'rechazado', 'endosado', 'devuelto')),
+  constraint cheques_importe_ok  check (importe > 0),
+  constraint cheques_fechas_ok   check (fecha_emision is null or fecha_pago >= fecha_emision),
+  constraint cheques_origen_ok   check (origen_datos in ('manual', 'ocr', 'archivo'))
+);
+
+comment on table public.cheques is
+  'Un cheque concreto, colgado de la operación que lo trajo. La PLATA vive en '
+  'movimientos_caja: acá está el instrumento. Una operación puede traer varios.';
+comment on column public.cheques.fecha_pago is
+  'La fecha a partir de la cual se puede cobrar. Es la que arma el calendario de '
+  'vencimientos. En un cheque al día coincide con la de emisión.';
+comment on column public.cheques.estado is
+  'El estado de HOY, para consultar rápido. Cómo llegó hasta acá está en '
+  'cheques_eventos; los dos se escriben juntos.';
+comment on column public.cheques.cuit_librador is
+  'Permite medir concentración por librador, que es el riesgo propio de descontar '
+  'cheques: diez cheques de un mismo librador son un solo riesgo, no diez.';
+
+-- El calendario de vencimientos es la consulta de todos los días: índice parcial,
+-- porque lo acreditado y lo devuelto ya no se miran.
+create index if not exists cheques_fecha_pago_idx on public.cheques (fecha_pago)
+  where estado in ('en_cartera', 'depositado');
+create index if not exists cheques_estado_idx     on public.cheques (estado);
+create index if not exists cheques_movimiento_idx on public.cheques (movimiento_id);
+create index if not exists cheques_cuit_idx       on public.cheques (cuit_librador)
+  where cuit_librador is not null;
+
+-- Un echeq es único de verdad. Un cheque PAPEL no: el mismo número se repite entre
+-- bancos, y uno rechazado puede volver a entrar legítimamente. Ahí la pantalla avisa
+-- del posible duplicado en vez de impedirlo — con cero o varias coincidencias se
+-- avisa, no se adivina, igual que en el resto de la app.
+create unique index if not exists cheques_echeq_unico on public.cheques (id_echeq)
+  where id_echeq is not null;
+
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- 2. El curso del cheque
+-- ═════════════════════════════════════════════════════════════════════════
+-- `cheques.estado` dice dónde está hoy. Esta tabla dice cómo llegó, que es lo que
+-- se pide cuando un cheque rebota y hay que reconstruir qué se hizo y cuándo.
+create table if not exists public.cheques_eventos (
+  id            uuid primary key default gen_random_uuid(),
+  cheque_id     uuid not null references public.cheques(id) on delete cascade,
+  fecha         date not null default current_date,
+  estado        text not null,
+  -- Si el evento movió plata —un rechazo que se le debita al cliente—, acá va el
+  -- movimiento que lo registra. La plata NUNCA se guarda en esta tabla.
+  movimiento_id uuid references public.movimientos_caja(id) on delete set null,
+  notas         text,
+  creado_en     timestamptz not null default now(),
+  creado_por    uuid references auth.users(id),
+
+  constraint cheques_eventos_estado_ok check (estado in
+    ('en_cartera', 'depositado', 'acreditado', 'rechazado', 'endosado', 'devuelto'))
+);
+
+comment on table public.cheques_eventos is
+  'Una fila por cambio de estado de un cheque. El alta escribe la primera '
+  '(en_cartera). Si el evento movió plata, movimiento_id apunta a ese movimiento.';
+
+create index if not exists cheques_eventos_cheque_idx on public.cheques_eventos (cheque_id, fecha);
+
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- 3. Que cierre contra la caja
+-- ═════════════════════════════════════════════════════════════════════════
+-- La suma de los cheques de un movimiento tiene que dar la columna CHEQUES de ese
+-- movimiento. Si no da, alguien cargó un cheque de más, de menos, o editó el importe
+-- en un solo lado. Devuelve vacío cuando está todo bien.
+create or replace function public.cheques_descuadrados()
+returns table (
+  movimiento_id uuid,
+  fecha         date,
+  en_la_caja    numeric,
+  suma_cheques  numeric,
+  diferencia    numeric
+)
+language sql
+stable
+as $$
+  select m.id, m.fecha, abs(m.cheques), coalesce(sum(c.importe), 0),
+         abs(m.cheques) - coalesce(sum(c.importe), 0)
+  from public.movimientos_caja m
+  join public.cheques c on c.movimiento_id = m.id
+  group by m.id, m.fecha, m.cheques
+  -- Medio centavo: los importes son numeric(18,2), así que cualquier diferencia real
+  -- es de al menos un centavo. No es una tolerancia de negocio.
+  having abs(abs(m.cheques) - coalesce(sum(c.importe), 0)) > 0.005;
+$$;
+
+comment on function public.cheques_descuadrados() is
+  'Movimientos donde la suma de sus cheques no coincide con la columna CHEQUES. '
+  'Vacío = todo cierra. Mismo criterio que validar-posicion: dos lugares que '
+  'muestran lo mismo tienen que dar lo mismo.';
+
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- 4. Permisos
+-- ═════════════════════════════════════════════════════════════════════════
+-- A diferencia de `movimientos_caja`, donde solo escribe el sync, estas filas nacen
+-- en la app: el personal escribe de verdad. Los predicados de rol son los de
+-- `docs/ROLES.md` — nunca comparar roles a mano.
+alter table public.cheques         enable row level security;
+alter table public.cheques_eventos enable row level security;
+
+drop policy if exists "Staff ve cheques" on public.cheques;
+drop policy if exists "Staff ve cheques" on public.cheques;
+create policy "Staff ve cheques"
+  on public.cheques for select using (public.es_staff());
+
+drop policy if exists "Staff carga cheques" on public.cheques;
+drop policy if exists "Staff carga cheques" on public.cheques;
+create policy "Staff carga cheques"
+  on public.cheques for insert with check (public.es_staff());
+
+drop policy if exists "Staff edita cheques" on public.cheques;
+drop policy if exists "Staff edita cheques" on public.cheques;
+create policy "Staff edita cheques"
+  on public.cheques for update using (public.es_staff());
+
+-- Borrar un cheque es excepcional: lo normal es cambiarle el estado a 'devuelto'.
+drop policy if exists "Admin borra cheques" on public.cheques;
+drop policy if exists "Admin borra cheques" on public.cheques;
+create policy "Admin borra cheques"
+  on public.cheques for delete using (public.es_admin());
+
+drop policy if exists "Staff ve eventos de cheques" on public.cheques_eventos;
+drop policy if exists "Staff ve eventos de cheques" on public.cheques_eventos;
+create policy "Staff ve eventos de cheques"
+  on public.cheques_eventos for select using (public.es_staff());
+
+drop policy if exists "Staff carga eventos de cheques" on public.cheques_eventos;
+drop policy if exists "Staff carga eventos de cheques" on public.cheques_eventos;
+create policy "Staff carga eventos de cheques"
+  on public.cheques_eventos for insert with check (public.es_staff());
+
+-- El historial no se edita ni se borra: es el registro de lo que pasó. Sin policies
+-- de update ni de delete, nadie que pase por RLS puede tocarlo.
+
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- Verificación
+-- ═════════════════════════════════════════════════════════════════════════
+-- Tiene que devolver las dos tablas, seis índices propios además de las claves
+-- primarias, y seis policies.
+--
+-- select table_name, count(*) as policies
+-- from information_schema.tables t
+-- join pg_policies p on p.tablename = t.table_name
+-- where t.table_name in ('cheques', 'cheques_eventos')
+-- group by table_name;
+--
+-- Y esta tiene que dar cero filas siempre:
+-- select * from public.cheques_descuadrados();
+
+
+-- ══════════════════════════════════════════════════════════════════════════
+-- migrations/2026-11-23_cheques_imagenes.sql
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- LA FOTO DEL CHEQUE (23/11/2026).
+--
+-- ── QUÉ RESUELVE Y QUÉ NO ─────────────────────────────────────────────────
+-- La imagen NO es el instrumento: el instrumento es el papel, y una vez depositado lo
+-- tiene el banco. Sirve en dos momentos, los dos breves: verificar un dato tipeado antes
+-- de depositar, y la gestión de cobro si el cheque rebota.
+--
+-- Lo que la justifica a largo plazo es otra cosa: es el INSUMO DEL OCR. Sin imagen
+-- guardada no hay con qué reprocesar ni con qué mejorar la lectura más adelante.
+--
+-- ── DATOS DE TERCEROS ─────────────────────────────────────────────────────
+-- Un cheque muestra CUIT, número de cuenta y FIRMA DEL LIBRADOR, que no es el cliente de
+-- la casa de cambio: es alguien que nunca aceptó nada. Por eso el bucket es PRIVADO y no
+-- público: a las imágenes se llega con un enlace firmado y de vida corta, nunca con una
+-- URL adivinable.
+--
+-- Queda pendiente definir CUÁNTO TIEMPO se conservan. No se resuelve acá porque con cero
+-- cheques no hay nada que conservar, pero se decide antes de que sean miles de imágenes.
+--
+-- ── DÓNDE SE GUARDA LA REFERENCIA ─────────────────────────────────────────
+-- En `cheques.archivo_url` va la RUTA dentro del bucket (p. ej. `2026/11/<uuid>.jpg`), no
+-- una URL. Una URL firmada vence; guardarla sería guardar algo que dentro de una hora no
+-- sirve. La pantalla pide la firma cada vez que muestra la imagen.
+--
+-- Es SEGURO correr esta migración dos veces.
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- 1. El bucket
+-- ═════════════════════════════════════════════════════════════════════════
+-- `public = false`: sin esto cualquiera con la URL ve la firma del librador.
+-- 10 MB alcanza de sobra para una foto de teléfono; el tope existe para que un video
+-- cargado por error no se suba entero antes de fallar.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'cheques', 'cheques', false, 10485760,
+  array[
+    'image/jpeg', 'image/png', 'image/webp',
+    -- Los teléfonos de Apple sacan HEIC por defecto. Sin esto, la mitad de las fotos
+    -- tomadas desde el mostrador se rechazan sin que se entienda por qué.
+    'image/heic', 'image/heif',
+    -- Un echeq no es una foto: es un archivo. Suele venir en PDF.
+    'application/pdf'
+  ]
+)
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- 2. Quién puede qué
+-- ═════════════════════════════════════════════════════════════════════════
+-- Los predicados de rol son los de `docs/ROLES.md`. Nunca comparar roles a mano.
+-- Un cliente NO ve estas imágenes: son documentos de terceros, no de su cuenta.
+
+drop policy if exists "Staff ve imágenes de cheques" on storage.objects;
+drop policy if exists "Staff ve imágenes de cheques" on storage.objects;
+create policy "Staff ve imágenes de cheques"
+  on storage.objects for select
+  using (bucket_id = 'cheques' and public.es_staff());
+
+drop policy if exists "Staff sube imágenes de cheques" on storage.objects;
+drop policy if exists "Staff sube imágenes de cheques" on storage.objects;
+create policy "Staff sube imágenes de cheques"
+  on storage.objects for insert
+  with check (bucket_id = 'cheques' and public.es_staff());
+
+-- Reemplazar una imagen es excepcional —la foto es de un momento— y borrarla, más.
+drop policy if exists "Admin reemplaza imágenes de cheques" on storage.objects;
+drop policy if exists "Admin reemplaza imágenes de cheques" on storage.objects;
+create policy "Admin reemplaza imágenes de cheques"
+  on storage.objects for update
+  using (bucket_id = 'cheques' and public.es_admin());
+
+drop policy if exists "Admin borra imágenes de cheques" on storage.objects;
+drop policy if exists "Admin borra imágenes de cheques" on storage.objects;
+create policy "Admin borra imágenes de cheques"
+  on storage.objects for delete
+  using (bucket_id = 'cheques' and public.es_admin());
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- 3. Qué guarda la columna
+-- ═════════════════════════════════════════════════════════════════════════
+comment on column public.cheques.archivo_url is
+  'RUTA dentro del bucket privado `cheques` (ej. 2026/11/<uuid>.jpg), NO una URL: una '
+  'URL firmada vence y guardarla sería guardar algo que mañana no sirve. La pantalla '
+  'pide la firma cada vez que muestra la imagen.';
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- Verificación
+-- ═════════════════════════════════════════════════════════════════════════
+-- El bucket tiene que figurar como privado:
+--   select id, public, file_size_limit from storage.buckets where id = 'cheques';
+--
+-- Y tiene que haber cuatro policies suyas:
+--   select policyname, cmd from pg_policies
+--    where tablename = 'objects' and policyname ilike '%cheques%';
+
+
+-- ══════════════════════════════════════════════════════════════════════════
+-- migrations/2026-11-27_cheque_incobrable.sql
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- Cheque incobrable (27/11/2026)
+-- ═════════════════════════════════════════════════════════════════════════
+-- Un cheque rechazado que nadie levanta no es lo mismo que uno devuelto: en el devuelto
+-- el cliente resolvió y se llevó el papel; en el incobrable la casa se quedó con un
+-- documento que no vale y perdió la plata que adelantó.
+--
+-- Mezclarlos en `devuelto` haría que la pérdida por incobrables deje de ser consultable, y
+-- es justamente el número que justifica medir la concentración por librador: cuánto se
+-- pierde y con quién.
+--
+-- SEGURA DE CORRER DOS VECES. Solo reemplaza dos CHECK por versiones con un valor más;
+-- no toca ninguna fila y no borra nada.
+-- ═════════════════════════════════════════════════════════════════════════
+
+alter table public.cheques
+  drop constraint if exists cheques_estado_ok;
+
+alter table public.cheques
+  add constraint cheques_estado_ok check (estado in
+    ('en_cartera', 'depositado', 'acreditado', 'rechazado', 'endosado', 'devuelto',
+     'incobrable'));
+
+alter table public.cheques_eventos
+  drop constraint if exists cheques_eventos_estado_ok;
+
+alter table public.cheques_eventos
+  add constraint cheques_eventos_estado_ok check (estado in
+    ('en_cartera', 'depositado', 'acreditado', 'rechazado', 'endosado', 'devuelto',
+     'incobrable'));
+
+comment on column public.cheques.estado is
+  'El estado de HOY, para consultar rápido. Cómo llegó hasta acá está en '
+  'cheques_eventos; los dos se escriben juntos. `incobrable` es el rechazado que '
+  'nadie levantó: la casa se quedó el papel y perdió lo que adelantó.';
+
+
+-- ══════════════════════════════════════════════════════════════════════════
+-- migrations/2026-11-30_cheque_endoso.sql
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- Endoso de cheques: si la casa quedó como garante (30/11/2026)
+-- ═════════════════════════════════════════════════════════════════════════
+-- Todos los que firman un cheque quedan SOLIDARIAMENTE OBLIGADOS: si rebota, el que lo
+-- recibió se lo reclama a la casa, que ya no lo tiene pero sigue respondiendo. Salir de
+-- la cartera y salir de la exposición son dos cosas distintas, y hasta ahora la app las
+-- trataba como una sola — un cheque endosado desaparecía de la concentración por
+-- librador, que es justo donde hay que verlo.
+--
+-- La excepción es el endoso SIN GARANTÍA, que libera de responder. Entregar un cheque al
+-- portador sin firmarlo es el mismo caso: no se es endosante. Por eso hace falta
+-- guardarlo: es lo que decide si el cheque sigue contando como riesgo.
+--
+--   true   endosado con garantía  → sigue siendo exposición hasta la fecha de pago
+--   false  endosado sin garantía  → sale de la exposición el mismo día
+--   null   todavía no se endosó
+--
+-- SEGURA DE CORRER DOS VECES. Agrega una columna que admite nulos; no toca ninguna fila.
+-- ═════════════════════════════════════════════════════════════════════════
+
+alter table public.cheques
+  add column if not exists endoso_con_garantia boolean;
+
+comment on column public.cheques.endoso_con_garantia is
+  'Si la casa quedó como garante al endosar. NULL mientras no esté endosado. '
+  'Decide si el cheque sigue contando como exposición: el endosante responde '
+  'solidariamente salvo endoso sin garantía.';
+
+-- Los endosados con garantía se consultan para medir exposición, y son pocos frente al
+-- total: índice parcial, como el del calendario de vencimientos.
+create index if not exists cheques_endoso_garantia_idx
+  on public.cheques (fecha_pago)
+  where estado = 'endosado' and endoso_con_garantia;
+
+
+-- ══════════════════════════════════════════════════════════════════════════
+-- migrations/2026-11-30_cheque_vendido.sql
+-- ══════════════════════════════════════════════════════════════════════════
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- Venta de cheques: el redescuento (30/11/2026)
+-- ═════════════════════════════════════════════════════════════════════════
+-- Volver a descontar un cheque en otra financiera. La casa lo tomó al 88 y lo vende al
+-- 92: la diferencia entre los dos descuentos es el resultado. Para algunas oficinas ESE
+-- es el negocio, no una variante.
+--
+-- ESTADO PROPIO Y NO `endosado`. Para entregarle el cheque a la financiera hay que
+-- endosarlo —el acto jurídico es el mismo— pero la OPERACIÓN es distinta: endosar cancela
+-- una deuda, vender da liquidez. Con un solo estado, la pregunta "¿cuánto gano
+-- redescontando?" no se puede contestar.
+--
+-- Lo que sí se comparte es todo lo que depende del acto jurídico y no de la operación: la
+-- responsabilidad solidaria (`endoso_con_garantia`) y el límite de endosos del BCRA.
+--
+-- SEGURA DE CORRER DOS VECES. Solo reemplaza dos CHECK por versiones con un valor más;
+-- no toca ninguna fila y no borra nada.
+-- ═════════════════════════════════════════════════════════════════════════
+
+alter table public.cheques
+  drop constraint if exists cheques_estado_ok;
+
+alter table public.cheques
+  add constraint cheques_estado_ok check (estado in
+    ('en_cartera', 'depositado', 'acreditado', 'rechazado', 'endosado', 'devuelto',
+     'incobrable', 'vendido'));
+
+alter table public.cheques_eventos
+  drop constraint if exists cheques_eventos_estado_ok;
+
+alter table public.cheques_eventos
+  add constraint cheques_eventos_estado_ok check (estado in
+    ('en_cartera', 'depositado', 'acreditado', 'rechazado', 'endosado', 'devuelto',
+     'incobrable', 'vendido'));
+
+-- El índice de exposición cubre los dos: vendido con garantía sigue siendo riesgo igual
+-- que endosado con garantía, porque en los dos casos la casa firmó.
+drop index if exists public.cheques_endoso_garantia_idx;
+
+create index if not exists cheques_endoso_garantia_idx
+  on public.cheques (fecha_pago)
+  where estado in ('endosado', 'vendido') and endoso_con_garantia;
+
+comment on column public.cheques.endoso_con_garantia is
+  'Si la casa quedó como garante al entregar el cheque, sea por endoso o por venta: '
+  'en los dos casos firmó al dorso. NULL mientras siga en cartera. Decide si el cheque '
+  'sigue contando como exposición.';
 

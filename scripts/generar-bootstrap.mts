@@ -59,6 +59,13 @@ const ORDEN = [
   'migrations/2026-09-11_senal_cambios.sql',
   // Va al final: agrega columnas y recrea seis objetos que enumeran las monedas.
   'migrations/2026-10-16_libras.sql',
+  'migrations/2026-10-30_vinculo_diario.sql',      // el uuid que ata diario con movimientos_caja
+  'migrations/2026-11-19_cotizaciones_mercado.sql', // la tabla que llena el cron de cotizaciones
+  'migrations/2026-11-22_cheques.sql',              // cheques, cheques_eventos y cheques_descuadrados()
+  'migrations/2026-11-23_cheques_imagenes.sql',     // el bucket privado de las fotos
+  'migrations/2026-11-27_cheque_incobrable.sql',    // estado incobrable
+  'migrations/2026-11-30_cheque_endoso.sql',        // endoso_con_garantia
+  'migrations/2026-11-30_cheque_vendido.sql',       // estado vendido
 ]
 
 /** Lo que NO va, y por qué. Cada exclusión es una decisión que hay que poder defender. */
@@ -101,9 +108,16 @@ const partes: string[] = [
   `-- el próximo que corra el generador pisa los cambios. Para modificarlo, tocá la`,
   `-- migración correspondiente y volvé a generar.`,
   `--`,
-  `-- CÓMO SE USA: pegar entero en el SQL Editor de un proyecto Supabase NUEVO.`,
-  `-- Es idempotente (todo va con \`if not exists\` / \`create or replace\`), así que`,
-  `-- se puede correr dos veces sin romper nada.`,
+  `-- CÓMO SE USA: pegar entero en el SQL Editor de Supabase.`,
+  `--`,
+  `--   · En un proyecto NUEVO, lo levanta de cero.`,
+  `--   · En uno que YA TIENE DATOS, lo pone al día: agrega lo que falte y deja lo que`,
+  `--     esté. Es idempotente (todo va con \`if not exists\` / \`create or replace\` /`,
+  `--     \`drop ... if exists\` antes de crear), así que se puede correr las veces que`,
+  `--     haga falta. Los archivos que corrigen datos ya cargados quedan EXCLUIDOS a`,
+  `--     propósito, justamente para que correrlo sobre una base viva sea seguro.`,
+  `--`,
+  `-- Es la forma de mantener dos bases espejadas: se corre en las dos y quedan iguales.`,
   `--`,
   `-- Contiene ${ORDEN.length} archivos. Quedan afuera ${Object.keys(EXCLUIDAS).length}:`,
   ...Object.entries(EXCLUIDAS).map(([f, motivo]) =>

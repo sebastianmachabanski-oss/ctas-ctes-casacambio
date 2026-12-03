@@ -12,11 +12,62 @@ Documentación clave: `docs/SINCRONIZACION.md` (sync Sheet→DB), `docs/MOTOR-CA
 - **Migraciones SQL**: además de commitear el archivo en `migrations/`, SIEMPRE pegar
   el SQL completo en el chat listo para copiar y pegar en el SQL Editor de Supabase
   (el usuario las corre a mano), aclarando si es seguro correrla dos veces.
+  Único caso con matiz: `BOOTSTRAP.sql` son más de 100 KB y en el chat no se puede usar.
+  Ahí se pega **solo lo que le falta a esa base** —el delta, completo y en orden— y se
+  menciona el archivo como alternativa para espejar una base entera.
 - **Scripts en general**: misma regla — todo lo que el usuario deba ejecutar por su
   cuenta se pega completo en el chat, no solo se referencia el archivo.
 - **Números**: formato argentino (punto de miles, coma decimal) en toda comunicación.
 - **Estimaciones**: en horas de esfuerzo activo, nunca en días. Los tiempos muertos
   (esperas entre respuestas) no cuentan.
+- **Formato de respuesta** (definido 27/11/2026, a pedido explícito): leer respuestas
+  largas le cuesta tiempo. Entonces:
+  - Contestar **solo lo que se preguntó**, en el mismo orden, sin abrir temas nuevos.
+    Si aparece algo importante al margen, se menciona en una línea al final o se anota
+    en el roadmap — no se desarrolla sin que lo pidan.
+  - **Títulos cortos en negrita** separando cada punto. Tablas cuando hay tres o más
+    datos comparables. Nada de párrafos largos seguidos.
+  - **El dato primero, la recomendación después**, y claramente separados: qué es así
+    hoy, y recién entonces qué conviene hacer.
+  - **Sin preámbulo ni resumen de lo ya conversado.** Arrancar por la respuesta.
+  - **Cerrar con la única decisión que hace falta**, si hace falta alguna. Una, no
+    cuatro.
+  - Ampliar solo si lo piden. La premisa es "lo básico y conciso y yo te pido ampliar".
+- **Siempre cerrar con el `git pull`** (pedido del 2/12/2026): el trabajo se hace en un
+  contenedor en la nube y el usuario corre la app en SU máquina (`C:\dev\ctas-ctes-casacambio`,
+  Windows). Lo que se commitea no está en su disco hasta que él lo trae. Entonces, cada vez
+  que se commitea algo que va a usar o probar, la respuesta termina con el comando exacto:
+  `git pull` y, si toca código de la app, reiniciar `npm run dev`. Ya pasó dos veces que
+  probó una versión vieja y el síntoma parecía un error de código.
+  Corolario: lo que se escriba para que él ejecute tiene que andar en **Windows**.
+- **Una cosa por vez** (mismo pedido): definir bien un tema antes de pasar al
+  siguiente, y no empezar a programar sobre algo que todavía no está definido.
+  Encontrar un problema nuevo mientras se construye es señal de que faltaba definición,
+  no una invitación a seguir avanzando.
+
+## Las dos bases (registrado el 30/11/2026)
+
+Hay **exactamente dos** proyectos de Supabase, y confundirlos ya costó una tarde entera:
+
+| | Proyecto | Ref |
+|---|---|---|
+| **Producción** | Casa cambio | `qsvjbafbjlexaeliqmfd` |
+| **Demo** | Casa-cambio-demo | `drzfkgkfggvrtdaaoowf` |
+
+- **Los scripts muestran el ref antes de escribir.** Si el que aparece no es el que
+  corresponde, cortar. `probar-circuito-cheques.mts` y `reponer-clave.mts` además esperan
+  cinco segundos para dar tiempo.
+- **El SQL se corre en el editor de Supabase y los scripts leen `.env.local`.** Son dos
+  caminos distintos y nada garantiza que apunten al mismo lado: el 30/11/2026 las
+  migraciones fueron a producción mientras la prueba corría contra demo, y durante horas
+  pareció un problema de código. **Siempre decir en cuál de las dos hay que correr cada
+  cosa.**
+- **Los datos de demostración NO van a producción** (regla del usuario, sin excepciones).
+  Por lo mismo, `probar-circuito-cheques.mts` **no se corre en producción**: escribe
+  movimientos de verdad aunque después los borre. Ahí va la consulta read-only de
+  `docs/CHEQUES.md`.
+- **Las dos tienen que tener el mismo esquema.** `migrations/BOOTSTRAP.sql` es idempotente
+  y sirve para poner al día una base con datos, no solo para una nueva.
 
 ## Reglas del dominio (no romper)
 

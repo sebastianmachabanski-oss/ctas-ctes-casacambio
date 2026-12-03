@@ -16,7 +16,8 @@ import { BUCKET_CHEQUES } from '@/lib/cheques-archivo'
 export const dynamic = 'force-dynamic'
 
 const COLUMNAS = 'id,numero,importe,fecha_pago,fecha_emision,estado,tipo,librador,'
-  + 'cuit_librador,banco,sucursal,cuenta,cmc7,id_echeq,archivo_url,notas,movimiento_id'
+  + 'cuit_librador,banco,sucursal,cuenta,cmc7,id_echeq,archivo_url,notas,movimiento_id,'
+  + 'endoso_con_garantia'
 
 export default async function ChequePage({ params }: { params: { id: string } }) {
   const supabase = await createClient()
@@ -35,13 +36,20 @@ export default async function ChequePage({ params }: { params: { id: string } })
   cheque.importe = Number(cheque.importe) || 0
 
   // El curso del cheque, del más viejo al más nuevo: así se lee como una historia.
-  // `creado_en` desempata los eventos del mismo día, que es el caso normal cuando un
-  // rechazo y su gestión se cargan juntos.
+  //
+  // El orden es por `creado_en` —cuándo se registró— y NO por `fecha`, que es la fecha del
+  // hecho y la tipea el operador. Ordenar por `fecha` rompe la secuencia en cuanto alguien
+  // carga un hecho con fecha anterior: una acreditación fechada ayer de un cheque
+  // depositado hoy se leía ANTES del alta (30/11/2026). Eso no es solo cosmético — el
+  // deshacer mira el evento anterior para saber de dónde vino el cobro, y con el historial
+  // desordenado devolvía el cheque a `en_cartera` en vez de a `depositado`.
+  //
+  // La secuencia de estados es causal: el cheque entró, se depositó y recién entonces se
+  // acreditó. Ese orden es el de registro, pase lo que pase con las fechas tipeadas.
   const { data: ev } = await supabase
     .from('cheques_eventos')
     .select('id,cheque_id,fecha,estado,movimiento_id,notas')
     .eq('cheque_id', params.id)
-    .order('fecha', { ascending: true })
     .order('creado_en', { ascending: true })
   const eventos = ((ev ?? []) as unknown) as Evento[]
 
@@ -53,6 +61,16 @@ export default async function ChequePage({ params }: { params: { id: string } })
     .select('id,fecha,cliente,operacion,cheques,pesos')
     .eq('id', cheque.movimiento_id)
     .maybeSingle()
+
+  // Las cuentas corrientes activas. Hacen falta en dos pantallas —resolver un rechazo
+  // debitándolo al cliente, y endosar el cheque a un proveedor— así que no se traen
+  // cuando el cheque no está en ninguno de esos dos estados.
+  let cuentas: string[] = []
+  if (cheque.estado === 'rechazado' || cheque.estado === 'en_cartera') {
+    const { data: ctas } = await supabase
+      .from('cuentas_corrientes').select('nombre').eq('activo', true).order('nombre')
+    cuentas = ((ctas ?? []) as { nombre: string }[]).map(c => c.nombre)
+  }
 
   // EL ENLACE A LA IMAGEN SE FIRMA ACÁ Y EN CADA VISITA.
   //
@@ -72,6 +90,7 @@ export default async function ChequePage({ params }: { params: { id: string } })
       cheque={cheque}
       eventos={eventos}
       origen={(mov as any) ?? null}
+      cuentas={cuentas}
       hoy={hoyArgentina()}
       imagen={imagen}
     />

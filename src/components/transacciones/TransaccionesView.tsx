@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { PLANILLA_ACTIVA } from '@/lib/planilla'
 import FiltroClientes from './FiltroClientes'
 import { SIN_EXTERNA } from '@/lib/consultas/transacciones'
+import { referenciaVisible } from '@/lib/referencia'
 
 type Mov = {
   id: string; fecha: string; cliente: string | null; operacion: string; monto: number
@@ -461,8 +462,11 @@ export default function TransaccionesView({ movimientos, puedeEditar, desde, has
                   <td style={{ textAlign: 'left', fontSize: 12 }}>{m.propio || <span className="zero">—</span>}</td>
                   <td style={{ textAlign: 'left', fontSize: 12 }}>{m.externo || <span className="zero">—</span>}</td>
                   <td style={{ textAlign: 'left', fontSize: 12, color: 'var(--muted)' }}>
-                    {m.notas
-                      ? <div title={m.notas} style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.notas}</div>
+                    {/* Recortada: los movimientos del circuito de cheques llevan el id
+                        del cheque al final de la nota para poder encontrarlos después, y
+                        ese dato es ruido acá. Se guarda entero, se muestra sin la cola. */}
+                    {referenciaVisible(m.notas)
+                      ? <div title={referenciaVisible(m.notas) ?? ''} style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{referenciaVisible(m.notas)}</div>
                       : <span className="zero">—</span>}
                   </td>
                   {cols.map(c => {

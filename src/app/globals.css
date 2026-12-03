@@ -447,6 +447,20 @@ body.cc-navopen .cc-scrim { opacity: 1; pointer-events: auto; }
 
 .chip { appearance: none; border: 1px solid var(--ring); background: var(--card); color: var(--ink-2); font: inherit; font-size: 12.5px; font-weight: 550; padding: 6px 13px; border-radius: 999px; cursor: pointer; }
 .chip.on { background: var(--ink); color: var(--card); border-color: var(--ink); }
+/* ACCIÓN SECUNDARIA (2/12/2026). Algo que se puede hacer ahora mismo, pero que no es lo
+   primero que se hace desde este estado. Lleva el color de marca en el borde y la letra,
+   no en el fondo: así el único botón LLENO de la pantalla sigue siendo uno solo y de lejos
+   se ve cuál es el camino principal, sin que los demás parezcan apagados.
+   La regla que acompaña a esto: lo que no se puede hacer no se dibuja. Un botón
+   deshabilitado obliga a adivinar por qué, y esa pregunta no tiene respuesta en pantalla. */
+.chip-accion {
+  border-color: var(--brand);
+  color: var(--brand-ink);
+  background: var(--card);
+  font-weight: 600;
+}
+.chip-accion:hover:not(:disabled) { background: var(--wash); }
+.chip-accion:disabled { opacity: .5; cursor: not-allowed; }
 /* En el teléfono los chips se aprietan para que los seis períodos —Día, Semana, Mes, Año,
    Todo y Rango— entren en UN renglón. Con el tamaño de escritorio, "Rango…" caía solo a
    una segunda línea y se comía espacio del listado. */
