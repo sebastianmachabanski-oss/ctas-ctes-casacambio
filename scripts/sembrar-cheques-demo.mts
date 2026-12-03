@@ -323,19 +323,21 @@ async function vaciarCartera(): Promise<void> {
     if (e) salir(`borrando del diario: ${e.message}`)
   }
 
-  const lista = Array.from(movimientos)
-  for (let i = 0; i < lista.length; i += 100) {
-    const { error: e } = await db.from('movimientos_caja').delete().in('id', lista.slice(i, i + 100))
-    if (e) salir(`borrando movimientos: ${e.message}`)
-  }
-
-  // Los eventos antes que los cheques: la clave foránea puede no borrar en cascada.
+  // EL ORDEN LO MANDAN LAS CLAVES FORÁNEAS, y va al revés de como se creó: los eventos
+  // apuntan al cheque y el cheque apunta a la operación que lo trajo
+  // (`cheques_movimiento_id_fkey`). Borrar los movimientos primero lo rechaza Postgres.
   for (let i = 0; i < ids.length; i += 100) {
     const trozo = ids.slice(i, i + 100)
     const { error: eEv } = await db.from('cheques_eventos').delete().in('cheque_id', trozo)
     if (eEv) salir(`borrando eventos de cheques: ${eEv.message}`)
     const { error: eCh } = await db.from('cheques').delete().in('id', trozo)
     if (eCh) salir(`borrando cheques: ${eCh.message}`)
+  }
+
+  const lista = Array.from(movimientos)
+  for (let i = 0; i < lista.length; i += 100) {
+    const { error: e } = await db.from('movimientos_caja').delete().in('id', lista.slice(i, i + 100))
+    if (e) salir(`borrando movimientos: ${e.message}`)
   }
 
   console.log(`✅ Cartera vaciada: ${cheques.length} cheques y ${movimientos.size} movimientos.`)
