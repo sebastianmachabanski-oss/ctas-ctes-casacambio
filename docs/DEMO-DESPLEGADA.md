@@ -9,6 +9,11 @@ queda y la persona vuelve a entrar cuando quiere, que es cuando se convence o no
 > **Es un SEGUNDO sitio en Netlify.** El que ya existe apunta a la base del cliente y no
 > se toca. Lo único distinto entre los dos es a qué base leen.
 
+**La dirección, desplegada el 3/12/2026:** https://mictactedemo.netlify.app
+
+Verificado el mismo día: lee la base de demostración, los cuatro encabezados de seguridad
+llegan al navegador y las cuentas que muestra son las del elenco ficticio.
+
 ---
 
 ## Antes de empezar
