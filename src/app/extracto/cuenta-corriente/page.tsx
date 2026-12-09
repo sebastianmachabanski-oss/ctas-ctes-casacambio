@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { esCliente } from '@/lib/roles'
+import { refDeMovimiento } from '@/lib/referencia'
 import BotonImprimir from './BotonImprimir'
 
 // Extracto imprimible de una cuenta corriente (26/8/2026).
@@ -31,9 +32,10 @@ const MONEDAS = [
   { acum: 'acum_usdt',    cc: 'cc_usdt',    saldo: 'saldo_usdt',    label: 'USDT',    sym: 'USDT' },
 ] as const
 
-// Misma regla que la pantalla: el sync deja la referencia en `evento` y el alta de la
-// app la escribía solo en `notas`. Se miran las dos.
-const ref = (m: any) => (m.evento ?? '').trim() || (m.notas ?? '').trim() || null
+// Misma función que la pantalla. Acá importa el doble: este extracto lo recibe el
+// cliente, y el id del cheque que el circuito deja al final de la referencia no tiene
+// nada que hacer en un comprobante.
+const ref = refDeMovimiento
 
 function esIngreso(op: string): boolean {
   const o = (op || '').toUpperCase()

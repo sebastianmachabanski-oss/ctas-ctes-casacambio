@@ -6,7 +6,10 @@ import { registrarAuditoria, calcularHuella, describirMovimiento } from '@/lib/a
 import { esStaff } from '@/lib/roles'
 import { pareceCuentaCorriente, avisoCajaVsCtaCte } from '@/lib/caja-vs-ctacte'
 import { hayColumnaVinculo } from '@/lib/diario'
-import { validarChequesDelAlta, type ChequeNuevo } from '@/lib/cheques'
+import {
+  validarChequesDelAlta, validarChequesEntregados, type ChequeNuevo,
+} from '@/lib/cheques'
+import { insertarCheques } from '@/lib/cheques-movimiento'
 
 export const maxDuration = 30
 
@@ -47,6 +50,17 @@ export async function POST(request: Request) {
     const problema = validarChequesDelAlta(cheques, Number(monto))
     if (problema) return NextResponse.json({ error: problema }, { status: 400 })
   }
+
+  // Cheques que la operación ENTREGA (30/11/2026): los ids de la cartera que salen. La
+  // suma se valida más abajo, contra la pata de CHEQUES que calcula el motor.
+  const chequesEntregados: string[] = Array.isArray(body.cheques_entregados)
+    ? body.cheques_entregados.filter((x: unknown) => typeof x === 'string')
+    : []
+  const chequesConGarantia = body.cheques_con_garantia !== false
+  if (cheques.length && chequesEntregados.length)
+    return NextResponse.json({
+      error: 'Una operación no puede traer y entregar cheques a la vez.',
+    }, { status: 400 })
 
   if (!fecha || !tipo || !col_f || !cuenta_cte || !operacion || !propio || !externo || monto == null)
     return NextResponse.json({ error: 'Faltan campos requeridos' }, { status: 400 })
@@ -264,50 +278,98 @@ export async function POST(request: Request) {
       }, { status: 500 })
     }
 
-    const movimientoId = (filaCaja as { id: string }).id
-    const limpio = (v: string | null | undefined) => {
-      const s = String(v ?? '').trim()
-      return s ? s : null
+    // Las filas de los cheques y su primer evento los escribe `insertarCheques`, que es
+    // el mismo helper que usa el canje de un cheque rechazado. Está compartido y no
+    // copiado porque son las filas de las que cuelga toda la cartera: dos versiones se
+    // desincronizan y la primera corrección entra en una sola, sin que nada falle.
+    const res = await insertarCheques(supabase, {
+      movimientoId: (filaCaja as { id: string }).id,
+      cheques,
+      fecha,
+      creadoPor: user.id,
+      nota: 'Recibido al descontar',
+    })
+    if ('error' in res)
+      return NextResponse.json({
+        error: `La operación se guardó pero los cheques no: ${res.error}`,
+      }, { status: 500 })
+  }
+
+  // ── Los cheques que la operación ENTREGA (30/11/2026) ───────────────────
+  //
+  // Pagar una compra de moneda con cheques ya funcionaba —es una operación común, con
+  // CHEQUES como moneda externa— pero no había forma de decir CUÁLES, así que seguían en
+  // la cartera y en el calendario para siempre.
+  //
+  // No genera movimientos propios: la operación YA tiene la pata de cheques. Lo único que
+  // falta es sacarlos de la cartera, marcarlos endosados y dejar la referencia.
+  if (chequesEntregados.length) {
+    if (cajaError || !filaCaja) {
+      return NextResponse.json({
+        error: 'La operación se guardó pero los cheques entregados no se marcaron: no se '
+          + 'pudo escribir el movimiento del que cuelgan. Marcalos desde la cartera.',
+      }, { status: 500 })
     }
 
-    const { data: insertados, error: errorCheques } = await (supabase as any)
-      .from('cheques')
-      .insert(cheques.map(c => ({
-        movimiento_id: movimientoId,
-        numero: c.numero.trim(),
-        importe: Number(c.importe),
-        fecha_pago: c.fecha_pago,
-        fecha_emision: c.fecha_emision || null,
-        estado: 'en_cartera',
-        tipo: c.tipo,
-        librador: limpio(c.librador),
-        cuit_librador: limpio(c.cuit_librador),
-        banco: limpio(c.banco),
-        sucursal: limpio(c.sucursal),
-        cuenta: limpio(c.cuenta),
-        // La RUTA dentro del bucket privado, no una URL: una firmada vence.
-        archivo_url: limpio(c.archivo_url),
-        origen_datos: 'manual',
-        creado_por: user.id,
-      })))
-      .select('id')
-    if (errorCheques)
+    const { data: enCartera } = await supabase
+      .from('cheques').select('id,numero,importe,estado').in('id', chequesEntregados)
+    const filas = ((enCartera ?? []) as unknown) as
+      { id: string; numero: string; importe: number; estado: string }[]
+
+    // Se valida contra la base y no contra lo que mandó la pantalla: entre que se dibujó
+    // la lista y se apretó guardar, otro operador pudo mover alguno.
+    const fuera = filas.filter(f => f.estado !== 'en_cartera')
+    if (filas.length !== chequesEntregados.length || fuera.length)
       return NextResponse.json({
-        error: `La operación se guardó pero los cheques no: ${errorCheques.message}`,
+        error: 'La operación se guardó pero los cheques entregados no se marcaron: '
+          + (fuera.length
+            ? `${fuera.map(f => f.numero).join(', ')} ya no está${fuera.length > 1 ? 'n' : ''} en cartera.`
+            : 'alguno ya no existe.')
+          + ' Revisá la cartera.',
+      }, { status: 409 })
+
+    const montoCheques = Math.abs(Number(impacto.valores['CHEQUES'] ?? 0))
+    const problema = validarChequesEntregados(filas.map(f => Number(f.importe) || 0), montoCheques)
+    if (problema)
+      return NextResponse.json({
+        error: `La operación se guardó pero los cheques entregados no se marcaron: ${problema}.`,
+      }, { status: 400 })
+
+    // EL ESTADO SALE DE LA OPERACIÓN, no de una pregunta más en el formulario.
+    //
+    // Si lo que se vende son los CHEQUES, es un REDESCUENTO: la casa los volvió a
+    // descontar en otra financiera y lo que recibe es liquidez. Si los cheques son la
+    // pata externa —se pagó una compra de moneda con ellos— es un ENDOSO: se extinguió
+    // una obligación. El acto jurídico es el mismo, la operación no, y con un solo
+    // estado la pregunta "¿cuánto gano redescontando?" no se puede contestar.
+    const estadoSalida =
+      operacion === 'VENTA' && mapMoneda(String(propio ?? '')) === 'CHEQUES'
+        ? 'vendido'
+        : 'endosado'
+
+    const movimientoId = (filaCaja as { id: string }).id
+    const { error: errorMarca } = await (supabase as any)
+      .from('cheques')
+      .update({ estado: estadoSalida, endoso_con_garantia: chequesConGarantia })
+      .in('id', chequesEntregados)
+    if (errorMarca)
+      return NextResponse.json({
+        error: `La operación se guardó pero los cheques entregados no se marcaron: ${errorMarca.message}`,
       }, { status: 500 })
 
-    // El primer evento del curso. Estado e historial se escriben siempre juntos: una
-    // ficha con estado y sin historia miente sin ninguna señal en pantalla.
-    const ids = ((insertados ?? []) as { id: string }[]).map(r => r.id)
     const { error: errorEventos } = await (supabase as any).from('cheques_eventos').insert(
-      ids.map(id => ({
-        cheque_id: id, fecha, estado: 'en_cartera',
-        movimiento_id: movimientoId, notas: 'Recibido al descontar', creado_por: user.id,
+      filas.map(f => ({
+        cheque_id: f.id, fecha, estado: estadoSalida, movimiento_id: movimientoId,
+        notas: (estadoSalida === 'vendido'
+          ? `Vendido en ${operacion} ${propio} → ${externo}`
+          : `Entregado en ${operacion} ${propio} → ${externo}`)
+          + (chequesConGarantia ? ' · con garantía' : ' · sin garantía'),
+        creado_por: user.id,
       })))
     if (errorEventos)
       return NextResponse.json({
-        error: 'Los cheques se guardaron pero sin su primer evento: '
-          + `${errorEventos.message}. La ficha va a mostrar la cartera sin historia.`,
+        error: 'Los cheques salieron de la cartera pero sin su evento: '
+          + `${errorEventos.message}. La ficha va a mostrar el estado sin historia.`,
       }, { status: 500 })
   }
 

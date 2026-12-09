@@ -1,7 +1,9 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AltaCheques from '@/components/cheques/AltaCheques'
+import SeleccionarCheques from '@/components/cheques/SeleccionarCheques'
 import { validarChequesDelAlta, sumaDeCheques, type ChequeNuevo } from '@/lib/cheques'
+import { plazoPromedio, mensualDesdeCotizacion, cotizacionDesdeMensual } from '@/lib/cheques-tasa'
 import { useRouter } from 'next/navigation'
 import SelectBuscable from '@/components/SelectBuscable'
 import { useAvisoSinGuardar } from '@/lib/useAvisoSinGuardar'
@@ -289,6 +291,33 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
     }
   }, [form])
 
+  // ── CHEQUES QUE SALEN (30/11/2026) ──────────────────────────────────────
+  //
+  // Una casa de cambio puede pagar una compra de moneda entregando cheques: COMPRA
+  // DOLARES contra CHEQUES. Esa operación ya funcionaba, pero no había forma de decir
+  // CUÁLES cheques se entregaban, así que seguían en la cartera y en el calendario de
+  // vencimientos para siempre.
+  //
+  // La condición la da el MOTOR y no una lista de operaciones escrita a mano: si la pata
+  // de CHEQUES del movimiento es negativa, salen cheques. Así cualquier combinación
+  // nueva que los haga salir queda cubierta sola.
+  const entregaCheques = preview.tipo === 'ok' ? -(preview.valores['CHEQUES'] ?? 0) : 0
+  const esEntregaCheques = entregaCheques > 0
+
+  // Pesos que ENTRAN por la operación. Con esto el selector puede mostrar el resultado
+  // de un redescuento —lo que pagan menos lo que costó el paquete— antes de confirmarlo.
+  // En una compra de moneda pagada con cheques no hay pata en pesos y vale cero.
+  const recibePesos = preview.tipo === 'ok' ? Math.max(0, preview.valores['PESOS'] ?? 0) : 0
+
+  const [chequesEntregados, setChequesEntregados] = useState<string[]>([])
+  const [garantiaEntrega, setGarantiaEntrega] = useState(true)
+
+  // Al dejar de entregar cheques la selección se vacía, por el mismo motivo que la lista
+  // del alta: si no, quedaría colgada e iría en el envío de una operación que no los lleva.
+  useEffect(() => {
+    if (!esEntregaCheques && chequesEntregados.length) setChequesEntregados([])
+  }, [esEntregaCheques, chequesEntregados.length])
+
   // Valor en USD de la operación: pata en dólares directa, o la pata mayor convertida
   // con las cotizaciones de referencia (pesos / euros / reales) o la paridad de la libra.
   const usdOperado = useMemo(() => {
@@ -340,6 +369,43 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
   /** Una COMPRA de CHEQUES trae instrumentos; el resto de las operaciones, no. */
   const esAltaCheques = form.operacion === 'COMPRA' && form.propio === 'CHEQUES'
 
+  // ── LA TASA, SEGUNDA ENTRADA DE LA COTIZACIÓN (27/11/2026) ──────────────
+  //
+  // La app guarda COTIZACIÓN: pesos por peso de nominal. 0,88 son 88 por cada 100. Eso no
+  // cambia — es lo que viaja al servidor y lo que usa el motor.
+  //
+  // Pero nadie negocia así. El cliente dice "te lo tomo al tres y medio mensual" y el
+  // operador convierte de cabeza metiendo el plazo en el medio, que es donde se pierde
+  // plata. Entonces las dos casillas están atadas: se escribe una y se ve la otra.
+  //
+  // El plazo sale de las fechas de pago de los cheques, así que la casilla recién sirve
+  // con cheques cargados. Antes de eso queda apagada y lo dice.
+  const plazoCheques = esAltaCheques ? plazoPromedio(cheques, form.fecha) : null
+  const puedeConvertir = plazoCheques !== null && plazoCheques > 0
+
+  /** Lo que el operador tipeó en Tasa. Vacío = la tasa se deriva de la cotización. */
+  const [tasaTipeada, setTasaTipeada] = useState('')
+
+  // Si cambian los cheques después de tipear la tasa, la cotización tiene que seguirla:
+  // agregar un cheque que vence más lejos, a la misma tasa, hace pagar menos. Al revés
+  // sería peor que no tener el campo, porque la pantalla mostraría una tasa que no es la
+  // de la cotización que se va a guardar.
+  useEffect(() => {
+    if (!tasaTipeada || !puedeConvertir) return
+    const mensual = Number(tasaTipeada.replace(',', '.')) / 100
+    if (isNaN(mensual)) return
+    const cot = cotizacionDesdeMensual(mensual, plazoCheques!)
+    setForm(f => ({ ...f, cotizacion: cot === null ? '' : cot.toFixed(4) }))
+  }, [tasaTipeada, plazoCheques, puedeConvertir])
+
+  /** Lo que muestra la casilla de Tasa: lo tipeado, o lo que sale de la cotización. */
+  const tasaMostrada = (() => {
+    if (tasaTipeada) return tasaTipeada
+    if (!puedeConvertir || !form.cotizacion) return ''
+    const m = mensualDesdeCotizacion(Number(form.cotizacion), plazoCheques!)
+    return m === null ? '' : (m * 100).toFixed(2)
+  })()
+
   // El nominal NO se tipea cuando hay cheques: lo da la suma. Un importe escrito
   // aparte es el descuadre que `cheques_descuadrados()` existe para encontrar.
   useEffect(() => {
@@ -351,8 +417,12 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
 
   // Al dejar de ser una compra de cheques, la lista se vacía: si no, quedaría
   // colgada e iría en el envío de una operación que no los lleva.
+  // La tasa tipeada se va con ella: si queda, al volver a una compra de cheques
+  // recalcularía la cotización con un número de otra operación.
   useEffect(() => {
-    if (!esAltaCheques && cheques.length) setCheques([])
+    if (esAltaCheques) return
+    if (cheques.length) setCheques([])
+    setTasaTipeada('')
   }, [esAltaCheques, cheques.length])
 
   function set(field: string, value: string) {
@@ -408,6 +478,10 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
     }
     if (cotizacionRequerida && (!form.cotizacion || isNaN(Number(form.cotizacion)) || Number(form.cotizacion) <= 0))
       return 'La cotización es obligatoria para operaciones de Compra/Venta'
+    // La suma de los cheques elegidos tiene que dar la pata de CHEQUES del movimiento.
+    // Es la regla espejo del alta y el servidor la vuelve a verificar.
+    if (esEntregaCheques && !chequesEntregados.length)
+      return 'Elegí los cheques que entregás en esta operación'
     return null
   }
 
@@ -436,6 +510,9 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
       // explícita. El navegador no es donde se defiende una regla.
       confirmo_caja_cta_cte: confirmoCaja,
       ...(esAltaCheques ? { cheques } : {}),
+      ...(esEntregaCheques
+        ? { cheques_entregados: chequesEntregados, cheques_con_garantia: garantiaEntrega }
+        : {}),
     }
 
     setStep('supabase')
@@ -515,6 +592,9 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
     setError(null)
     setForm(formPorDefecto())
     setCheques([])
+    setTasaTipeada('')
+    setChequesEntregados([])
+    setGarantiaEntrega(true)
     // El buscador de cliente guarda su texto aparte: sin esto el campo seguía mostrando
     // el nombre anterior con la cuenta ya vacía.
     setClienteQuery('')
@@ -751,13 +831,46 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
             min="0"
             className="input"
             value={form.cotizacion}
-            onChange={e => set('cotizacion', e.target.value)}
+            onChange={e => { setTasaTipeada(''); set('cotizacion', e.target.value) }}
             disabled={!cotizacionHabilitada}
             title={cotizacionHabilitada ? undefined
               : 'Las transacciones de cuenta corriente no llevan cotización: no hay cambio de una moneda por otra.'}
             placeholder={cotizacionHabilitada ? '0.00' : 'No aplica en cuenta corriente'}
           />
+          {esAltaCheques && puedeConvertir && (
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>
+              {Math.round(plazoCheques!).toLocaleString('es-AR')} días de plazo promedio
+            </div>
+          )}
         </div>
+
+        {/* La tasa. Solo en una COMPRA de CHEQUES: en el resto de las operaciones la
+            cotización es un precio de mercado, no un descuento, y una tasa no significa
+            nada. No es obligatoria: la obligatoria sigue siendo la cotización. */}
+        {esAltaCheques && (
+          <div>
+            <label className="label" htmlFor="tasa-mensual">Tasa mensual</label>
+            <input
+              id="tasa-mensual"
+              type="number"
+              step="0.01"
+              min="0"
+              className="input"
+              value={tasaMostrada}
+              onChange={e => setTasaTipeada(e.target.value)}
+              disabled={!puedeConvertir}
+              title={puedeConvertir
+                ? 'Directa sobre el nominal. Escribí acá o en Cotización: se completan entre sí.'
+                : 'Necesita el plazo, que sale de las fechas de pago de los cheques de abajo.'}
+              placeholder={puedeConvertir ? '0.00' : 'Cargá los cheques primero'}
+            />
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 3 }}>
+              {puedeConvertir
+                ? 'Directa sobre el nominal'
+                : 'Se habilita al cargar los cheques'}
+            </div>
+          </div>
+        )}
         <div>
           <label className="label">Costo %</label>
           <input
@@ -794,15 +907,29 @@ export default function NuevaTransaccionForm({ cuentas, clientes, umbralUsd, dol
         </div>
       </div>
 
-      {/* Los cheques de un descuento. Aparece solo en una COMPRA de CHEQUES, que es la
-          operación que los trae: vender cheques es endosarlos, y eso se hace desde la
-          ficha del cheque. */}
+      {/* Los cheques de un descuento: la operación que los TRAE. */}
       {esAltaCheques && (
         <AltaCheques
           cheques={cheques}
           onChange={setCheques}
           fechaOperacion={form.fecha}
           deshabilitado={loading}
+        />
+      )}
+
+      {/* Los cheques que la operación ENTREGA. Aparece cuando el motor dice que la pata
+          de CHEQUES es negativa — típicamente una COMPRA de moneda pagada con cheques.
+          Endosarlos contra la cuenta de un proveedor o para pagar un gasto se hace desde
+          la ficha del cheque, que es otro circuito. */}
+      {esEntregaCheques && (
+        <SeleccionarCheques
+          monto={entregaCheques}
+          recibido={recibePesos}
+          hoy={form.fecha}
+          elegidos={chequesEntregados}
+          onChange={setChequesEntregados}
+          conGarantia={garantiaEntrega}
+          onGarantia={setGarantiaEntrega}
         />
       )}
 

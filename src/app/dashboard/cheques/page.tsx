@@ -3,9 +3,10 @@ import { createClient } from '@/lib/supabase/server'
 import { esStaff } from '@/lib/roles'
 import { hoyArgentina } from '@/lib/periodos'
 import {
-  resumenCartera, concentracionPorLibrador, esActivo,
+  resumenCartera, concentracionPorLibrador, esActivo, siguenSiendoRiesgo, ESTADOS,
   type Cheque, type Estado,
 } from '@/lib/cheques'
+import { tasaDeCartera, type Origen } from '@/lib/cheques-tasa'
 import CarteraView from '@/components/cheques/CarteraView'
 
 // Cartera de cheques (23/11/2026).
@@ -21,14 +22,18 @@ import CarteraView from '@/components/cheques/CarteraView'
 // de cheques, no cientos de miles: traerla entera es barato y es la única forma de que
 // esos números signifiquen algo.
 //
-// El LISTADO, en cambio, se corta: nadie mira más de los próximos cincuenta vencimientos.
+// El LISTADO se corta a los cincuenta vencimientos más cercanos, pero el corte lo hace la
+// PANTALLA y no esta consulta: los filtros por número, librador, banco e importe tienen que
+// buscar en toda la cartera. Cortar antes de filtrar daría un buscador que solo encuentra
+// lo que ya estaba a la vista, que es la forma más silenciosa de no servir para nada.
 
 export const dynamic = 'force-dynamic'
 
 const COLUMNAS = 'id,numero,importe,fecha_pago,fecha_emision,estado,tipo,librador,'
-  + 'cuit_librador,banco,sucursal,cuenta,cmc7,id_echeq,archivo_url,notas,movimiento_id'
+  + 'cuit_librador,banco,sucursal,cuenta,cmc7,id_echeq,archivo_url,notas,movimiento_id,'
+  + 'endoso_con_garantia'
 
-/** Cuántos vencimientos se listan. El resto se ve filtrando. */
+/** Cuántos vencimientos se listan DESPUÉS de aplicar los filtros de la pantalla. */
 const DEL_LISTADO = 50
 
 /** Las solapas de arriba. La clave viaja en la URL. */
@@ -36,7 +41,10 @@ const FILTROS: Record<string, readonly Estado[]> = {
   cartera: ['en_cartera', 'depositado'],
   depositados: ['depositado'],
   rechazados: ['rechazado'],
-  todos: ['en_cartera', 'depositado', 'acreditado', 'rechazado', 'endosado', 'devuelto'],
+  // "Todos" sale de ESTADOS y no de una lista escrita a mano: al agregar `incobrable` el
+  // 27/11/2026 una lista aparte lo habría dejado invisible en la única solapa que promete
+  // mostrarlo todo, sin que nada fallara.
+  todos: ESTADOS,
 }
 
 export default async function ChequesPage({ searchParams }: {
@@ -57,7 +65,9 @@ export default async function ChequesPage({ searchParams }: {
   // Se traen los que siguen vivos —cartera y rechazados—, que es de lo que se calculan
   // las cifras de arriba. Lo acreditado, endosado y devuelto no entra salvo que se pida
   // la solapa "todos": son historia y no cambian ninguna de las preguntas de hoy.
-  const paraCifras: readonly Estado[] = ['en_cartera', 'depositado', 'rechazado']
+  // `endosado` entra aunque no se liste: la concentración por librador lo necesita, porque
+  // un endosado con garantía salió de la cartera pero sigue siendo exposición.
+  const paraCifras: readonly Estado[] = ['en_cartera', 'depositado', 'rechazado', 'endosado']
   const estados = filtro === 'todos'
     ? FILTROS.todos
     : Array.from(new Set([...paraCifras, ...FILTROS[filtro]]))
@@ -73,7 +83,7 @@ export default async function ChequesPage({ searchParams }: {
     // Sin la migración corrida la tabla no existe. Se avisa en pantalla en vez de
     // reventar: es exactamente lo que pasa en una instalación que todavía no la corrió.
     if (error) return <CarteraView sinTabla error={error.message} hoy={hoy} filtro={filtro}
-      cheques={[]} resumen={null} concentracion={[]} total={0} />
+      cheques={[]} resumen={null} concentracion={[]} tasa={null} tope={DEL_LISTADO} />
     const filas = ((data ?? []) as unknown) as Cheque[]
     for (const c of filas) todos.push({ ...c, importe: Number(c.importe) || 0 })
     if (filas.length < PAGE) break
@@ -83,7 +93,33 @@ export default async function ChequesPage({ searchParams }: {
   // muestre la solapa elegida: cambiar de solapa no puede cambiar cuánto hay en cartera.
   const activosYRechazados = todos.filter(c => esActivo(c.estado) || c.estado === 'rechazado')
   const resumen = resumenCartera(activosYRechazados, hoy)
-  const concentracion = concentracionPorLibrador(activosYRechazados)
+
+  // La concentración por librador incluye además los ENDOSADOS CON GARANTÍA: salieron de
+  // la cartera pero no de la exposición —el endosante responde solidariamente— y es justo
+  // el librador del que habría que desconfiar. `siguenSiendoRiesgo` decide cuáles.
+  const paraConcentracion = todos.filter(c => siguenSiendoRiesgo(c, hoy))
+  const concentracion = concentracionPorLibrador(paraConcentracion, hoy)
+
+  // A QUÉ TASA ESTÁ COLOCADA LA CARTERA.
+  //
+  // Lo que se pagó por un cheque no está en el cheque: está en la operación que lo trajo
+  // (la columna PESOS de su movimiento), así que hay que ir a buscar esas operaciones. Se
+  // piden solo las de los cheques que importan y de a 500 ids, que es lo que admite un
+  // `in` sin que la URL se vuelva inmanejable.
+  //
+  // La tasa se calcula sobre la cartera ACTIVA, igual que la tarjeta "Total en cartera":
+  // un rechazado ya no es plata colocada esperando cobro, es un problema, y mezclarlo
+  // movería la tasa sin que nadie entienda por qué.
+  const enCartera = activosYRechazados.filter(c => esActivo(c.estado))
+  const idsOrigen = Array.from(new Set(enCartera.map(c => c.movimiento_id).filter(Boolean)))
+  const origenes = new Map<string, Origen>()
+  for (let i = 0; i < idsOrigen.length; i += 500) {
+    const { data: movs } = await supabase
+      .from('movimientos_caja').select('id,fecha,cheques,pesos')
+      .in('id', idsOrigen.slice(i, i + 500))
+    for (const m of ((movs ?? []) as unknown) as Origen[]) origenes.set(m.id, m)
+  }
+  const tasa = tasaDeCartera(enCartera, origenes, hoy)
 
   // El listado sí responde a la solapa.
   const permitidos = new Set(FILTROS[filtro])
@@ -91,10 +127,11 @@ export default async function ChequesPage({ searchParams }: {
 
   return (
     <CarteraView
-      cheques={lista.slice(0, DEL_LISTADO)}
-      total={lista.length}
+      cheques={lista}
+      tope={DEL_LISTADO}
       resumen={resumen}
       concentracion={concentracion}
+      tasa={tasa}
       hoy={hoy}
       filtro={filtro}
     />

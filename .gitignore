@@ -31,3 +31,8 @@ demo/musica.ogg
 demo/narracion.*
 demo/relato.*
 demo/voz.*
+
+# Pasos intermedios del folleto: los arma `docs/folleto/generar-pdf.mjs` cada vez que
+# corre, a partir de `docs/folleto/folleto.html`. La fuente es ese HTML, no estos.
+docs/folleto/Sistema-para-casas-de-cambio.html
+docs/folleto/Sistema-para-casas-de-cambio-sin-precios.html

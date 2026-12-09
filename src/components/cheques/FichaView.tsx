@@ -2,13 +2,18 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import SubirImagen from '@/components/cheques/SubirImagen'
+import ResolverRechazo from '@/components/cheques/ResolverRechazo'
+import EndosarCheque from '@/components/cheques/EndosarCheque'
+import DevolverCheque from '@/components/cheques/DevolverCheque'
 import { esPdf } from '@/lib/cheques-archivo'
 import { useRouter } from 'next/navigation'
 import {
-  ESTADO_LABEL, TRANSICIONES, esTerminal, textoVencimiento, vencidoSinDepositar,
-  pesos, pesosExacto, fechaLarga,
+  ESTADO_LABEL, TRANSICIONES, esTerminal, muevePlata, soloPorOperacion, estadoAnterior,
+  textoVencimiento, vencidoSinDepositar,
+  pesos, pesosExacto, fechaLarga, CLIENTE_SIN_BANCO, CONCEPTO_INCOBRABLE,
   type Cheque, type Estado, type Evento,
 } from '@/lib/cheques'
+import { costoDeCheque, tasaTexto, plazoTexto } from '@/lib/cheques-tasa'
 
 type Origen = {
   id: string; fecha: string; cliente: string | null
@@ -23,6 +28,10 @@ const ACCION: Record<Estado, string> = {
   endosado: 'Endosar a un tercero',
   devuelto: 'Devolver al cliente',
   en_cartera: 'Volver a cartera',
+  incobrable: 'Darlo por incobrable',
+  // No se ofrece como botón: el redescuento se carga en Nueva operación. Ver
+  // SOLO_POR_OPERACION. La etiqueta existe igual para el historial.
+  vendido: 'Vender',
 }
 
 const COLOR_EVENTO: Record<Estado, string> = {
@@ -32,6 +41,8 @@ const COLOR_EVENTO: Record<Estado, string> = {
   rechazado: '#d03b3b',
   endosado: '#7c3aed',
   devuelto: '#8a94a6',
+  incobrable: '#7f1d1d',
+  vendido: '#0e7490',
 }
 
 function Campo({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
@@ -46,22 +57,99 @@ function Campo({ rotulo, children }: { rotulo: string; children: React.ReactNode
   )
 }
 
-export default function FichaView({ cheque, eventos, origen, hoy, imagen }: {
+/** Una cifra del bloque de descuento: rótulo arriba, número grande, y por qué es ese. */
+function Dato({ rotulo, valor, ayuda, destacado }: {
+  rotulo: string; valor: string; ayuda?: string; destacado?: boolean
+}) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div style={{
+        fontSize: 10.5, fontWeight: 700, letterSpacing: '.05em',
+        textTransform: 'uppercase', color: 'var(--muted)',
+      }}>{rotulo}</div>
+      <div className="num" style={{
+        fontSize: destacado ? 18 : 15,
+        fontWeight: destacado ? 700 : 600,
+        marginTop: 2,
+        color: destacado ? 'var(--ink)' : undefined,
+      }}>{valor}</div>
+      {ayuda && (
+        <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 1 }}>{ayuda}</div>
+      )}
+    </div>
+  )
+}
+
+export default function FichaView({ cheque, eventos, origen, cuentas, hoy, imagen }: {
   cheque: Cheque; eventos: Evento[]; origen: Origen; hoy: string
+  /** Cuentas corrientes activas, para la salida "se lo debito al cliente". */
+  cuentas: string[]
   /** Enlace FIRMADO y de vida corta. El bucket es privado: no hay URL fija. */
   imagen: string | null
 }) {
   const router = useRouter()
   const [enviando, setEnviando] = useState<Estado | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
-  /** El destino que está esperando confirmación, cuando es un estado final. */
+  /** El destino que está esperando confirmación: estado final, o que mueve plata. */
   const [confirmando, setConfirmando] = useState<Estado | null>(null)
+  /** Fecha del hecho para las transiciones que generan un movimiento. */
+  const [fechaMov, setFechaMov] = useState(hoy)
+  /** El panel de resolución del rechazo, que no es una transición más. */
+  const [resolviendo, setResolviendo] = useState(false)
+  /** El panel del endoso: a quién, por cuánto y si la casa queda como garante. */
+  const [endosando, setEndosando] = useState(false)
+  /** El panel de la devolución: cuánto devuelve el cliente y por dónde. */
+  const [devolviendo, setDevolviendo] = useState(false)
   /** Qué pasó en el último cambio, para que la pantalla no quede muda. */
   const [hecho, setHecho] = useState<string | null>(null)
 
   // Los botones SON la máquina de estados: no hay una lista de acciones escrita aparte
   // que pueda quedar desincronizada y ofrecer algo imposible.
-  const posibles = TRANSICIONES[cheque.estado]
+  //
+  // Única excepción: desde `acreditado` la máquina admite dos destinos —`depositado` y
+  // `en_cartera`— pero no son una elección. Son el mismo deshacer, y cuál corresponde lo
+  // dice el historial: se vuelve de donde se vino. Ofrecer los dos haría que el operador
+  // tuviera que recordar si ese cheque se depositó o se cobró por ventanilla.
+  const deshacerCobro = cheque.estado === 'acreditado'
+    ? (estadoAnterior(eventos, 'acreditado') ?? 'depositado')
+    : null
+  const deshacerBaja = cheque.estado === 'incobrable'
+
+  const posibles = deshacerCobro ? [deshacerCobro] : TRANSICIONES[cheque.estado]
+
+  // El redescuento es un intercambio y se carga en Nueva operación, no acá: ofrecerlo
+  // como botón obligaría a una segunda forma de registrar la misma operación.
+  //
+  // Y desde RECHAZADO no se ofrece "devolver": es una de las salidas del panel de
+  // resolución, que además registra la plata. Como botón suelto quedaban dos caminos al
+  // mismo estado, uno con movimiento y otro sin, y el que no registra nada no avisa.
+  const ofrecibles = posibles.filter(d =>
+    !soloPorOperacion(d) && !(d === 'devuelto' && cheque.estado === 'rechazado'))
+
+  // CUÁL ES LA ACCIÓN PRINCIPAL DESDE ACÁ (2/12/2026).
+  //
+  // Todos los botones ofrecidos se pueden apretar —lo que no se puede no se dibuja—, pero
+  // no todos son igual de probables. El que corresponde al curso normal del cheque va
+  // lleno; los demás, delineados. Con todos iguales había que leer los cinco para elegir.
+  //
+  // Desde `rechazado` el principal es "Resolver el rechazo", que no es una transición y se
+  // dibuja aparte: por eso acá queda en null y los otros dos quedan delineados.
+  const PRINCIPAL: Partial<Record<Estado, Estado>> = {
+    en_cartera: 'depositado',   // lo normal es depositarlo; cobrarlo en ventanilla es la variante
+    depositado: 'acreditado',   // el banco pagó
+    endosado: 'rechazado',      // lo único que puede pasarle a un cheque que ya salió
+    vendido: 'rechazado',
+  }
+  // El deshacer es la única salida de `acreditado` e `incobrable`: si hay uno solo, ese es
+  // el principal, sin tener que escribirlo en la tabla.
+  const principal = ofrecibles.length === 1 && (deshacerCobro || deshacerBaja)
+    ? ofrecibles[0]
+    : PRINCIPAL[cheque.estado] ?? null
+
+  // A qué tasa se tomó este documento. Sale de la operación que lo trajo; devuelve null
+  // si esa operación no está o no tiene de dónde sacar el costo, y entonces el bloque no
+  // se dibuja en vez de mostrar ceros.
+  const costo = costoDeCheque(cheque, origen)
 
   async function mover(destino: Estado) {
     if (enviando) return
@@ -70,11 +158,16 @@ export default function FichaView({ cheque, eventos, origen, hoy, imagen }: {
       const r = await fetch('/api/cheques/estado', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: [cheque.id], estado: destino }),
+        body: JSON.stringify({ ids: [cheque.id], estado: destino, fecha: fechaMov }),
       })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) { setAviso(j.error || 'No se pudo registrar el cambio'); return }
-      setHecho(`Ahora está ${ESTADO_LABEL[destino].toLowerCase()}. Quedó anotado en el curso del cheque.`)
+      if (Array.isArray(j.avisos) && j.avisos.length) setAviso(j.avisos.join(' '))
+      setHecho(
+        `Ahora está ${ESTADO_LABEL[destino].toLowerCase()}. `
+        + (j.movimientos
+          ? 'El cobro quedó registrado en la caja.'
+          : 'Quedó anotado en el curso del cheque.'))
       router.refresh()
     } catch {
       setAviso('No se pudo conectar. Probá de nuevo.')
@@ -219,6 +312,59 @@ export default function FichaView({ cheque, eventos, origen, hoy, imagen }: {
         </div>
       </div>
 
+      {/* EL DESCUENTO. Es el número por el que se decide la operación, así que va arriba
+          del curso del cheque y no en una nota al pie. Las dos tasas se muestran juntas a
+          propósito: la directa es la que se habla con el cliente y la efectiva la que se
+          compara contra otra colocación. El detalle del cálculo, en `cheques-tasa.ts`. */}
+      {costo && (
+        <div className="card">
+          <div className="card-h">
+            <div className="card-t">El descuento</div>
+            <div style={{ fontSize: 12, color: 'var(--muted)' }}>{plazoTexto(costo.tasa.dias)}</div>
+          </div>
+          <div style={{
+            padding: '2px 14px 14px',
+            display: 'grid', gap: 14,
+            gridTemplateColumns: 'repeat(auto-fit, minmax(116px, 1fr))',
+          }}>
+            <Dato rotulo="Nominal" valor={pesos(cheque.importe)} />
+            <Dato rotulo="Se pagó" valor={pesos(costo.tasa.pagado)} />
+            <Dato rotulo="Descuento" valor={pesos(costo.tasa.descuento)} />
+            <Dato rotulo="Tasa directa" valor={tasaTexto(costo.tasa.directa)}
+              ayuda="sobre el nominal" destacado />
+            <Dato rotulo="Mensual" valor={tasaTexto(costo.tasa.mensual)}
+              ayuda="directa a 30 días" destacado />
+            <Dato rotulo="TNA" valor={tasaTexto(costo.tasa.tna)} ayuda="efectiva a 365 días" />
+          </div>
+          {costo.prorrateado && (
+            <div style={{
+              padding: '0 14px 13px', fontSize: 12, color: 'var(--muted)', lineHeight: 1.5,
+            }}>
+              La operación trajo varios cheques y una sola cifra de lo pagado, así que el
+              costo de este se prorratea por importe. La tasa de la operación entera es
+              exacta; la de este cheque, aproximada.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* RESOLVER EL RECHAZO. No es una transición más: cuánto se recupera y de dónde
+          viene son decisiones del momento, y un botón no las puede preguntar. */}
+      {resolviendo && (
+        <ResolverRechazo cheque={cheque} cuentas={cuentas} hoy={hoy}
+          onCancelar={() => setResolviendo(false)} />
+      )}
+
+      {endosando && (
+        <EndosarCheque cheque={cheque} cuentas={cuentas} hoy={hoy}
+          onCancelar={() => setEndosando(false)} />
+      )}
+
+      {devolviendo && (
+        <DevolverCheque cheque={cheque} costo={costo?.tasa.pagado ?? null}
+          cuentas={cuentas} hoy={hoy} onCancelar={() => setDevolviendo(false)} />
+      )}
+
       {/* El curso del cheque */}
       <div className="card">
         <div className="card-h">
@@ -289,9 +435,25 @@ export default function FichaView({ cheque, eventos, origen, hoy, imagen }: {
           ) : confirmando ? (
             <>
               <span style={{ fontSize: 12.5, color: 'var(--ink-1)' }}>
-                <b>{ACCION[confirmando]}.</b> Sale de la cartera y no se puede deshacer
-                desde la pantalla.
+                <b>{ACCION[confirmando]}.</b>{' '}
+                {confirmando === 'acreditado'
+                  ? `Entran ${pesos(cheque.importe)} a la caja, a nombre de `
+                    + `${cheque.banco?.trim() || CLIENTE_SIN_BANCO}.`
+                  : confirmando === 'incobrable'
+                    ? `El cheque se da de baja y la pérdida va a Gastos como `
+                      + `"${CONCEPTO_INCOBRABLE}". Se puede deshacer.`
+                    : 'Sale de la cartera y no se puede deshacer desde la pantalla.'}
               </span>
+              {/* LA FECHA DEL HECHO. Un cobro marcado tres días tarde tiene que entrar a
+                  la caja con la fecha en que el banco pagó, o el arqueo de ese día no
+                  cierra. Solo aparece donde hay plata: en las demás no cambia nada. */}
+              {muevePlata(confirmando) && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
+                  Fecha
+                  <input type="date" className="input" style={{ width: 150 }}
+                    max={hoy} value={fechaMov} onChange={e => setFechaMov(e.target.value)} />
+                </label>
+              )}
               <button className="btn-primary" disabled={!!enviando}
                 onClick={() => { const d = confirmando; setConfirmando(null); mover(d) }}>
                 {enviando ? 'Registrando…' : 'Confirmar'}
@@ -305,10 +467,43 @@ export default function FichaView({ cheque, eventos, origen, hoy, imagen }: {
               <span style={{ fontSize: 12, color: 'var(--muted)' }}>
                 Desde {ESTADO_LABEL[cheque.estado].toLowerCase()}:
               </span>
-              {posibles.map(destino => (
-                <button key={destino} className="chip" disabled={!!enviando}
-                  onClick={() => (esTerminal(destino) ? setConfirmando(destino) : mover(destino))}>
-                  {enviando === destino ? 'Registrando…' : ACCION[destino]}
+              {/* Va primero porque es lo que se hace en la mayoría de los rechazos: el
+                  reintento y la baja son los casos de borde. */}
+              {cheque.estado === 'rechazado' && !resolviendo && (
+                <button className="btn-primary" disabled={!!enviando}
+                  onClick={() => setResolviendo(true)}>
+                  Resolver el rechazo
+                </button>
+              )}
+              {ofrecibles.map(destino => (
+                <button key={destino}
+                  className={destino === principal ? 'btn-primary' : 'chip chip-accion'}
+                  disabled={!!enviando}
+                  onClick={() => {
+                    // El endoso tiene su propio panel: hay que preguntar a quién, por
+                    // cuánto y si la casa queda como garante. Un botón no las puede
+                    // preguntar, así que intercepta antes de tocar el estado.
+                    if (destino === 'endosado') return setEndosando(true)
+                    // La devolución también tiene panel: hay que preguntar cuánto
+                    // devuelve el cliente y si entra por caja o por su cuenta. Desde
+                    // `rechazado` no pasa por acá — eso lo resuelve ResolverRechazo.
+                    if (destino === 'devuelto' && cheque.estado === 'en_cartera')
+                      return setDevolviendo(true)
+                    return esTerminal(destino) || muevePlata(destino)
+                      ? setConfirmando(destino)
+                      : mover(destino)
+                  }}>
+                  {enviando === destino ? 'Registrando…'
+                    : deshacerCobro
+                      ? `Deshacer el cobro (vuelve a ${ESTADO_LABEL[destino].toLowerCase()})`
+                      : deshacerBaja
+                        ? 'Deshacer la baja (vuelve a rechazado)'
+                        /* Acreditar un cheque que nunca se depositó es cobrarlo por
+                           ventanilla. Es la misma transición, pero "Marcar acreditado" no
+                           le dice nada a quien acaba de volver del banco con la plata. */
+                        : destino === 'acreditado' && cheque.estado === 'en_cartera'
+                          ? 'Cobrar por ventanilla'
+                          : ACCION[destino]}
                 </button>
               ))}
             </>
@@ -316,10 +511,13 @@ export default function FichaView({ cheque, eventos, origen, hoy, imagen }: {
         </div>
       </div>
 
-      {origen && (
+      {/* Solo cuando NO se pudo calcular el descuento: si se pudo, el bloque de arriba ya
+          lo dice mejor y repetirlo acá sería ruido. */}
+      {origen && !costo && (
         <div style={{ fontSize: 12, color: 'var(--muted)' }}>
           La operación que lo trajo movió {pesos(Math.abs(Number(origen.cheques) || 0))} en cheques
-          contra {pesos(Math.abs(Number(origen.pesos) || 0))} en pesos.
+          contra {pesos(Math.abs(Number(origen.pesos) || 0))} en pesos. No alcanza para
+          calcular la tasa.
         </div>
       )}
     </div>
