@@ -54,7 +54,7 @@ export default async function CriterioPage() {
 
   return (
     <CriterioView
-      nav={<NavGanancias actual="criterio" />}
+      nav={<NavGanancias actual="moneda" />}
       inicial={criterio}
       cierres={cierres}
     />

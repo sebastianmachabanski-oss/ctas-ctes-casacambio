@@ -34,6 +34,29 @@ export default function CriterioView({ inicial, cierres, nav }: {
   const set = (par: ParKey, patch: Partial<CriterioMoneda>) =>
     setCriterio(c => ({ ...c, [par]: { ...c[par], ...patch } }))
 
+  /**
+   * El mismo criterio para todas las monedas.
+   *
+   * En la práctica es lo normal: el criterio contable de una casa es uno solo. La
+   * separación por moneda existe por disponibilidad de datos —las libras no las publica
+   * ninguna fuente, así que ahí "a cotización de cierre" no tiene con qué— y no porque
+   * se espere que cada moneda lleve el suyo.
+   *
+   * Los cheques quedan afuera, como siempre: van a valor nominal por decisión, no por
+   * configuración.
+   */
+  const aplicarATodas = (m: CriterioMoneda) =>
+    setCriterio(c => {
+      const out = { ...c }
+      for (const par of configurables) out[par] = { ...m }
+      return out
+    })
+
+  /** ¿Todas las monedas configurables tienen el mismo criterio? */
+  const uniforme = configurables.every(par =>
+    criterio[par].resid === criterio[configurables[0]].resid
+    && Math.abs(criterio[par].margen - criterio[configurables[0]].margen) < 1e-9)
+
   const sinCambios = JSON.stringify(criterio) === JSON.stringify(inicial)
 
   async function guardar() {
@@ -78,6 +101,31 @@ export default function CriterioView({ inicial, cierres, nav }: {
           <b>Cambiar esto mueve el resultado de todos los períodos hacia atrás.</b>{' '}
           Un mes que ya se dio por cerrado va a mostrar otro número. El cambio queda
           registrado en Auditoría con quién lo hizo.
+        </div>
+
+        {/* PRIMERO LO DE TODAS, DESPUÉS LAS EXCEPCIONES. Es el orden en que se decide:
+            la casa tiene un criterio, y una moneda puede apartarse si hace falta. */}
+        <div className="card param" style={{ margin: '0 16px 14px', padding: '14px 16px' }}>
+          <p className="param-name">Para todas las monedas</p>
+          <div className="radio-row">
+            {(['costo', 'fijo', 'mtm'] as const).map(r => (
+              <button key={r} type="button"
+                className={uniforme && criterio[configurables[0]].resid === r ? 'chip on' : 'chip'}
+                onClick={() => aplicarATodas({
+                  resid: r,
+                  margen: r === 'fijo' ? criterio[configurables[0]].margen : 0.05,
+                })}>
+                {NOMBRE_RESID[r]}{r === 'costo' ? ' · recomendado' : ''}
+              </button>
+            ))}
+          </div>
+          <div className="param-what" style={{ marginTop: 8 }}>
+            <b>Al costo</b> es el criterio prudente: no reconoce ganancia que todavía no
+            se realizó, es el que un contador defiende sin discusión, y el único que no
+            depende de ninguna cotización. Los otros dos valúan lo que está en stock, y
+            para eso hace falta un precio.
+            {!uniforme && <><br />Ahora mismo hay monedas con criterios distintos.</>}
+          </div>
         </div>
 
         <div style={{ padding: '0 16px 16px', display: 'grid', gap: 12 }}>

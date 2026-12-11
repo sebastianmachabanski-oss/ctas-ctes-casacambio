@@ -1,12 +1,13 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import SelectorPeriodo from '@/components/SelectorPeriodo'
 import {
   calcPar, cotizacionPar, cotizacionUsd, SUPUESTOS_PAR, NOMBRE_PAR, SIMBOLO as SYM,
   type Cfg, type DiaAgg, type ParAgg, type TTAgg, type ParKey,
 } from '@/lib/ganancias-composicion'
 import { textoDeCierre, type Cierre } from '@/lib/cotizaciones/cierre'
-import { type CriterioCasa } from '@/lib/ganancias-criterio'
+import { describirCriterio, type CriterioCasa } from '@/lib/ganancias-criterio'
 import type { Tenencia } from '@/lib/ganancias-datos'
 
 // "COMPRA" -> "Compra" en los chips de operación.
@@ -495,6 +496,25 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
               Solo cuentan las que tienen <b>sus dos puntas cargadas</b>; las que están a medio
               cargar se muestran aparte como transferencias en curso y este interruptor no las toca.
             </div>
+          </div>
+
+          {/* EL CRITERIO DE LA CASA, al final y separado del resto (11/12/2026).
+              Todo lo de arriba se prueba y se pierde al cerrar; esto se guarda y le
+              cambia el número a las tres pantallas. Por eso no es un control más acá
+              adentro sino un enlace: el paso de más es lo que marca la diferencia entre
+              probar y decidir. */}
+          <div className="card param" style={{ borderLeft: '3px solid var(--brand)' }}>
+            <p className="param-name">Criterio de valuación de la casa</p>
+            <div className="param-what" style={{ marginBottom: 10 }}>
+              Lo de arriba es para probar: se pierde al recargar y solo lo ves vos. El
+              criterio con el que se valúa el stock en <b>las tres pantallas</b> de
+              Ganancias se decide aparte, se guarda y queda registrado en Auditoría.
+              <br />
+              Hoy rige: <b>{describirCriterio(criterio, cfg.par)}</b> para {NOMBRE_PAR[cfg.par].toLowerCase()}.
+            </div>
+            <Link href="/dashboard/ganancias/criterio" className="chip chip-accion">
+              Cambiar el criterio de la casa
+            </Link>
           </div>
         </div>
       </aside>
