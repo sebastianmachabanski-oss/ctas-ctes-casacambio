@@ -276,19 +276,101 @@ export async function cargarPosicion(
 }
 
 /**
- * La tenencia a VARIAS fechas, en paralelo.
+ * La tenencia con la que abre CADA MES de una ventana.
  *
- * Lo usa el tablero, que necesita la apertura de cada uno de los trece meses. Son trece
- * agregaciones sobre una tabla con índice por fecha: para la escala de una casa de cambio
- * —decenas de miles de filas— es instantáneo, y evita una consulta con ventanas que
- * nadie podría leer después.
+ * Lo usa el tablero, que mira trece meses y necesita la apertura de cada uno.
+ *
+ * ── POR QUÉ NO SON TRECE CONSULTAS ─────────────────────────────────────────
+ * La primera versión pedía `posicion_acumulada` una vez por mes, en paralelo. Cada una
+ * de esas suma la tabla ENTERA desde el primer movimiento, así que eran trece recorridas
+ * completas para una sola pantalla: en Netlify el tablero se caía con un error de
+ * servidor, y durante la navegación eso se ve como una excepción del navegador, que no
+ * dice nada (11/12/2026).
+ *
+ * Ahora son dos consultas. La posición al abrir la ventana —una sola suma completa— y
+ * los movimientos de esos trece meses, que se van acumulando mes a mes acá. La segunda
+ * recorre trece meses, no toda la historia, y es la misma ventana que la pantalla ya
+ * trae para sus cifras.
+ *
+ * Se piden TODAS las operaciones, no solo compras y ventas: un ingreso o un egreso
+ * también cambian lo que hay en la caja.
  */
-export async function cargarPosiciones(
-  supabase: any, fechas: string[],
-): Promise<Record<string, Record<ParKey, Tenencia> | null>> {
-  const unicas = Array.from(new Set(fechas))
-  const resultados = await Promise.all(unicas.map(f => cargarPosicion(supabase, f)))
-  const out: Record<string, Record<ParKey, Tenencia> | null> = {}
-  unicas.forEach((f, i) => { out[f] = resultados[i] })
+export async function cargarPosicionesMensuales(
+  supabase: any, desde: string, hasta: string,
+): Promise<Record<string, Record<ParKey, Tenencia>> | null> {
+  // La apertura del primer mes: todo lo anterior a la ventana, de una sola vez.
+  const apertura = new Date(`${desde}T12:00:00Z`)
+  apertura.setUTCDate(apertura.getUTCDate() - 1)
+  const base = await cargarPosicion(supabase, apertura.toISOString().slice(0, 10))
+  if (!base) return null
+
+  const COLS = 'fecha,dolares,euros,reales,usdt,libras,cheques,'
+    + 'cc_dolares,cc_euros,cc_reales,cc_usdt,cc_libras'
+  const filas: any[] = []
+  const PAGE = 1000
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase.from('movimientos_caja')
+      .select(COLS).gte('fecha', desde).lte('fecha', hasta)
+      .order('fecha', { ascending: true }).range(from, from + PAGE - 1)
+    if (error) return null
+    const pg = (data ?? []) as any[]
+    filas.push(...pg)
+    if (pg.length < PAGE) break
+  }
+
+  return aperturasPorMes(base, filas, desde, hasta)
+}
+
+/**
+ * La apertura de cada mes, dada la del primero y los movimientos de la ventana.
+ *
+ * Está separada de la consulta para poder probarla sin base: es aritmética de fechas y
+ * acumulación, que es justo donde se cometen los errores que después no se ven en
+ * pantalla porque el número sigue pareciendo razonable.
+ */
+export function aperturasPorMes(
+  base: Record<ParKey, Tenencia>,
+  filas: { fecha: string;[col: string]: unknown }[],
+  desde: string,
+  hasta: string,
+): Record<string, Record<ParKey, Tenencia>> {
+  // Lo que se movió en cada mes, por moneda.
+  const delta = new Map<string, Record<ParKey, Tenencia>>()
+  for (const f of filas) {
+    const mes = String(f.fecha).slice(0, 7)
+    let m = delta.get(mes)
+    if (!m) {
+      m = {} as Record<ParKey, Tenencia>
+      for (const par of CLAVES_PAR) m[par] = { caja: 0, cc: 0 }
+      delta.set(mes, m)
+    }
+    for (const par of CLAVES_PAR) {
+      const [caja, cc] = COLUMNA_POS[par]
+      m[par].caja += Number(f[caja]) || 0
+      if (cc) m[par].cc += Number(f[cc]) || 0
+    }
+  }
+
+  // Y la apertura de cada mes: la del anterior más lo que se movió en él.
+  const out: Record<string, Record<ParKey, Tenencia>> = {}
+  let corriente = base
+  const meses: string[] = []
+  for (let d = new Date(`${desde.slice(0, 7)}-01T12:00:00Z`);
+    d.toISOString().slice(0, 7) <= hasta.slice(0, 7);
+    d.setUTCMonth(d.getUTCMonth() + 1)) meses.push(d.toISOString().slice(0, 7))
+
+  for (const mes of meses) {
+    out[mes] = corriente
+    const m = delta.get(mes)
+    if (!m) continue
+    const siguiente = {} as Record<ParKey, Tenencia>
+    for (const par of CLAVES_PAR) {
+      siguiente[par] = {
+        caja: corriente[par].caja + m[par].caja,
+        cc: corriente[par].cc + m[par].cc,
+      }
+    }
+    corriente = siguiente
+  }
   return out
 }

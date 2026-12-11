@@ -5,14 +5,13 @@ import NavGanancias from '@/components/ganancias/NavGanancias'
 import { veGanancias } from '@/lib/roles'
 import { hoyArgentina } from '@/lib/periodos'
 import {
-  cargarGanancias, cargarCriterio, cargarCierresPorMes, cargarPosiciones, cargarCierres,
+  cargarGanancias, cargarCriterio, cargarCierresPorMes, cargarPosicionesMensuales,
 } from '@/lib/ganancias-datos'
 import { supuestosDe, esElPorDefecto, describirCriterio } from '@/lib/ganancias-criterio'
 import { PARES, NOMBRE_PAR, type ParKey } from '@/lib/ganancias-composicion'
 import { addDays } from '@/lib/periodos'
 import {
-  compararUltimo, inicioDeVentana, serieMensual, tramoDeComparacion, mesesHasta,
-  MESES_TABLERO,
+  compararUltimo, inicioDeVentana, serieMensual, tramoDeComparacion, MESES_TABLERO,
 } from '@/lib/ganancias-series'
 
 // Tablero de Ganancias (24/11/2026): trece meses y la comparación.
@@ -86,15 +85,13 @@ export default async function TableroPage({
   // noviembre, y valuar todo contra el mismo precio dibujaría en la línea de tenencia un
   // movimiento que nunca existió. Las lecturas se traen de una sola consulta.
   //
-  // LA TENENCIA TAMBIÉN VA POR MES: la de octubre no es la de noviembre. Se pide la
-  // apertura de cada uno —el día anterior al primero— en paralelo. Son trece
-  // agregaciones sobre una tabla con índice por fecha: para la escala de una casa de
-  // cambio es instantáneo, y evita una consulta con ventanas que nadie podría leer.
-  const aperturas = mesesHasta(`${mes}-01`, MESES_TABLERO).map(m => addDays(`${m}-01`, -1))
+  // LA TENENCIA TAMBIÉN VA POR MES: la de octubre no es la de noviembre. Se trae la
+  // apertura de los trece de una vez; ver `cargarPosicionesMensuales`, que explica por
+  // qué no son trece consultas sueltas.
   const [criterio, cierresDe, posiciones, cierresApertura] = await Promise.all([
     cargarCriterio(supabase),
     cargarCierresPorMes(supabase, desde, hasta),
-    cargarPosiciones(supabase, aperturas),
+    cargarPosicionesMensuales(supabase, desde, hasta),
     cargarCierresPorMes(supabase, addDays(desde, -7), hasta),
   ])
 
@@ -102,11 +99,12 @@ export default async function TableroPage({
 
   /** La tenencia con la que abre el mes que termina en `finDeMes`. */
   const tenenciaDelMes = (finDeMes: string) => {
-    const apertura = addDays(`${finDeMes.slice(0, 7)}-01`, -1)
-    const pos = posiciones[apertura]
+    const mesDelCierre = finDeMes.slice(0, 7)
     const out = {} as Record<ParKey, { pos0: number; cot0: number }>
+    const pos = posiciones?.[mesDelCierre]
     if (!pos) return out
-    const cierres = cierresApertura(apertura)
+    // El precio de apertura es el del día anterior al primero del mes.
+    const cierres = cierresApertura(addDays(`${mesDelCierre}-01`, -1))
     for (const par of PARES) {
       const c0 = cierres[par]?.valor
       if (c0 == null) continue
