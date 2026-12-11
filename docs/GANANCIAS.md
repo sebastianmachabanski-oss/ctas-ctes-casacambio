@@ -498,3 +498,40 @@ pero agrega un supuesto de prorrateo y la diferencia solo es relevante en el per
 Con los valores estándar la pantalla muestra el sello **"✓ Cálculo con los supuestos
 estándar"**. Al tocar cualquier parámetro pasa a **"Cálculo con configuración
 modificada"**, para que nunca se confunda un resultado exploratorio con el oficial.
+
+### La cotización de cierre sale del mercado (11/12/2026)
+
+El criterio **"a cotización de cierre"** valuaba el stock contra un número tipeado a mano
+sobre un valor por defecto de 1.500, que no salía de ningún lado. Desde ahora el valor se
+calcula de `cotizaciones_mercado` y se propone en el campo, que sigue siendo editable.
+
+Las cuatro decisiones, tomadas con el cliente:
+
+| | Qué se eligió | Por qué |
+|---|---|---|
+| Qué cotización | **Blue** | Es a lo que opera la casa |
+| Compra o venta | **Comprador** | Es a lo que podría realizar el stock. Valuar al vendedor contaría una ganancia que todavía no hizo |
+| Qué fuente | **Promedio de las que publicaron ese día** | Una sola fuente es una apuesta; si se separan más de 1,5 % se avisa |
+| De qué día | **El último del período** | Si en diciembre se mira noviembre, el cierre es el del 30/11. Tomar "ayer" haría que el resultado de noviembre cambiara todos los días |
+
+**Detalles que importan y están resueltos en `src/lib/cotizaciones/cierre.ts`:**
+
+- De cada fuente se toma la **última lectura del día**, no el promedio de las
+  intradiarias: el cierre es con lo que terminó la jornada.
+- Un **sábado** no tiene cotización: se retrocede hasta cinco días y se dice de qué día
+  salió el valor. Más allá de eso no se devuelve nada, porque un dato viejo presentado
+  como cierre es peor que un campo vacío.
+- **monitorargy queda afuera** del promedio: publica un valor único y declara que es la
+  venta. Usarlo como compra inventaría justo el dato que se dejó de inventar.
+- **Las libras no las publica ninguna fuente**, así que ahí el valor se sigue cargando a
+  mano y la pantalla lo dice.
+- **Los cheques no se tocan**: siguen a valor nominal, que es la decisión del 11/8/2026 y
+  no tiene nada que ver con el mercado.
+
+Debajo del campo la pantalla dice siempre de dónde salió el número y, si se editó a mano,
+ofrece volver al de mercado.
+
+**Lo que esto NO resuelve todavía** (ver 4.6 y 4.7 del roadmap): el criterio elegido sigue
+sin guardarse —es estado de pantalla, se pierde al recargar—, las pantallas de composición
+y tablero siguen usando el margen fijo por defecto, y lo que se valúa sigue siendo el
+desbalance del período y no la posición acumulada.

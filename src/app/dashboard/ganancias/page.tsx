@@ -5,6 +5,10 @@ import NavGanancias from '@/components/ganancias/NavGanancias'
 import { veGanancias } from '@/lib/roles'
 import { esPeriodoValido, hoyArgentina, rangoDe } from '@/lib/periodos'
 import { cargarGanancias } from '@/lib/ganancias-datos'
+import { PARES, type ParKey } from '@/lib/ganancias-composicion'
+import {
+  cierreDeMercado, DIAS_HACIA_ATRAS, type Cierre, type FilaCierre,
+} from '@/lib/cotizaciones/cierre'
 
 // Módulo de Ganancias — exclusivo del rol superadmin (ver src/lib/roles.ts).
 // Réplica de la solapa COLO: el servidor agrega por día las operaciones COMPRA/VENTA/
@@ -60,6 +64,33 @@ export default async function GananciasPage({
 
   const { dias, abiertas, puntasAbiertas, paresNegativos } = await cargarGanancias(supabase, ini, fin)
 
+  // LA COTIZACIÓN DE CIERRE DEL PERÍODO (11/12/2026).
+  //
+  // El criterio "a cotización de cierre" valuaba el stock contra un número tipeado a mano
+  // sobre un default inventado de 1.500. Ahora el valor sale de `cotizaciones_mercado` y
+  // el campo queda editable: se propone un dato real, no se impone.
+  //
+  // Se calcula para TODOS los pares acá y no en el navegador: la pantalla deja cambiar de
+  // moneda sin recargar, y volver al servidor en cada cambio sería ir a buscar algo que
+  // ya se podía traer de una vez. Son pocas filas.
+  //
+  // La ventana arranca unos días antes del cierre porque un sábado no tiene cotización:
+  // `cierreDeMercado` retrocede hasta encontrar la última, y avisa cuando lo hace.
+  const desdeCot = new Date(`${fin}T12:00:00Z`)
+  desdeCot.setUTCDate(desdeCot.getUTCDate() - (DIAS_HACIA_ATRAS + 2))
+  const { data: cotFilas } = await supabase
+    .from('cotizaciones_mercado')
+    .select('fuente,clave,compra,venta,tomada_en')
+    .gte('tomada_en', desdeCot.toISOString())
+    // Hasta el final del día argentino del cierre: +1 día en UTC lo cubre con margen, y
+    // la función descarta por su cuenta lo que caiga después.
+    .lte('tomada_en', `${fin}T23:59:59-03:00`)
+    .order('tomada_en', { ascending: true })
+
+  const lecturas = ((cotFilas ?? []) as unknown) as FilaCierre[]
+  const cierres = {} as Record<ParKey, Cierre | null>
+  for (const par of PARES) cierres[par] = cierreDeMercado(lecturas, par, fin)
+
   // El período viaja a las otras vistas para no perderlo al cambiar de pantalla.
   const qs = new URLSearchParams(
     esRango ? { desde: searchParams.desde!, hasta: searchParams.hasta! } : { p, fecha },
@@ -77,6 +108,8 @@ export default async function GananciasPage({
       rDesde={esRango ? searchParams.desde! : ''}
       rHasta={esRango ? searchParams.hasta! : ''}
       hoy={hoy}
+      cierres={cierres}
+      finPeriodo={fin}
     />
   )
 }

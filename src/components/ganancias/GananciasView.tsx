@@ -3,8 +3,9 @@ import { useEffect, useMemo, useState } from 'react'
 import SelectorPeriodo from '@/components/SelectorPeriodo'
 import {
   calcPar, cotizacionPar, cotizacionUsd, SUPUESTOS_PAR, NOMBRE_PAR, SIMBOLO as SYM,
-  type Cfg, type DiaAgg, type ParAgg, type TTAgg,
+  type Cfg, type DiaAgg, type ParAgg, type TTAgg, type ParKey,
 } from '@/lib/ganancias-composicion'
+import { textoDeCierre, type Cierre } from '@/lib/cotizaciones/cierre'
 
 // "COMPRA" -> "Compra" en los chips de operación.
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -29,7 +30,7 @@ const monedasConSaldo = (t: TTAgg) =>
     .map(k => [k, t[k]] as const)
     .filter(([, v]) => Math.round(v) !== 0)
 
-export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNegativos, periodo, fecha, rDesde, rHasta, hoy, nav }: {
+export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNegativos, periodo, fecha, rDesde, rHasta, hoy, nav, cierres, finPeriodo }: {
   dias: DiaAgg[]
   /** La navegación entre las tres vistas. Llega armada del servidor: es un Link y no
       puede construirse acá sin leer la URL con un hook que exigiría Suspense. */
@@ -41,14 +42,34 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
   /** Transferencias realizadas en el período cuyo egreso superó al ingreso (error de carga). */
   paresNegativos: number
   periodo: string; fecha: string; rDesde: string; rHasta: string; hoy: string
+  /**
+   * La cotización de cierre del período por moneda, sacada de las fuentes de mercado
+   * (11/12/2026). `null` donde no hay de dónde: las libras no las publica nadie y los
+   * cheques no se valúan a mercado. Ver src/lib/cotizaciones/cierre.ts.
+   */
+  cierres: Record<ParKey, Cierre | null>
+  /** El último día del período: es la fecha del cierre, no la de hoy. */
+  finPeriodo: string
 }) {
   const esRango = !!(rDesde && rHasta)
 
+  // El valor de cierre arranca en el de MERCADO del par, no en un número inventado. Si no
+  // hay cotización —libras, o un período sin lecturas— cae al supuesto de siempre.
+  const cierreDe = (par: ParKey) => cierres[par]?.valor ?? SUPUESTOS_PAR[par].cierre
+
   const [cfg, setCfg] = useState<Cfg>({
     ops: new Set(['COMPRA', 'VENTA', 'GASTOS']), par: 'usd', cc: true,
-    resid: 'fijo', margen: 0.05, cierre: 1500, gastos: true, transferencias: true,
+    resid: 'fijo', margen: 0.05, cierre: cierreDe('usd'), gastos: true, transferencias: true,
   })
   const setC = (patch: Partial<Cfg>) => setCfg(c => ({ ...c, ...patch }))
+
+  // Al cambiar de período cambia el cierre: el de noviembre no es el de diciembre. Se
+  // repone el valor propuesto, incluso si estaba editado a mano — un número tipeado para
+  // otro mes es justamente lo que no hay que arrastrar.
+  useEffect(() => {
+    setCfg(c => ({ ...c, cierre: cierres[c.par]?.valor ?? SUPUESTOS_PAR[c.par].cierre }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finPeriodo])
   const toggleOp = (op: string) => setCfg(c => {
     const ops = new Set(c.ops); ops.has(op) ? ops.delete(op) : ops.add(op)
     return { ...c, ops }
@@ -77,6 +98,8 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
   // Los cheques se valúan contra su valor nominal (1), no contra una cotización de
   // mercado: el rótulo y el paso del campo cambian para que se lea como lo que es.
   const esChq = cfg.par === 'chq'
+  /** El cierre de mercado del par que se está mirando, o null si no hay fuente. */
+  const cierreActual = cierres[cfg.par]
 
   return (
     <>
@@ -324,7 +347,7 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
                 // Al cambiar de par se reponen sus supuestos de valuación: cada moneda
                 // tiene el suyo y arrastrar el de la anterior daría un número sin sentido.
                 const par = e.target.value as Cfg['par']
-                setC({ par, ...SUPUESTOS_PAR[par] })
+                setC({ par, ...SUPUESTOS_PAR[par], cierre: cierreDe(par) })
               }}>
               <option value="usd">Dólares ↔ Pesos</option>
               <option value="eur">Euros ↔ Pesos</option>
@@ -363,9 +386,38 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
                   onChange={e => setC({ cierre: Number(e.target.value) || 0 })} />
               </label>
             </div>
+            {/* DE DÓNDE SALE EL NÚMERO (11/12/2026). Se dice siempre, no solo cuando hay
+                algo raro: un valor que aparece solo en un campo editable y no explica su
+                origen es un valor en el que nadie confía, y termina pisado a mano. */}
+            {!esChq && (
+              cierreActual ? (
+                <div className="param-what" style={{ marginTop: 6 }}>
+                  {textoDeCierre(cierreActual)}
+                  {cierreActual.aviso && (
+                    <span style={{ display: 'block', marginTop: 2, color: 'var(--ambar, #b07615)' }}>
+                      {cierreActual.aviso}
+                    </span>
+                  )}
+                  {Math.abs(cfg.cierre - cierreActual.valor) > 0.005 && (
+                    <span style={{ display: 'block', marginTop: 2 }}>
+                      Editado a mano. El de mercado es {fmt0.format(cierreActual.valor)}.{' '}
+                      <button type="button" className="chip" style={{ marginTop: 4 }}
+                        onClick={() => setC({ cierre: cierreActual.valor })}>
+                        Volver al de mercado
+                      </button>
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="param-what" style={{ marginTop: 6 }}>
+                  Ninguna de las fuentes publica {NOMBRE_PAR[cfg.par].toLowerCase()} para este
+                  cierre, así que el valor se carga a mano.
+                </div>
+              )
+            )}
             <div className="param-what">Qué modifica: <b>cuánta ganancia se le asigna a lo comprado que todavía no se vendió</b>. {esChq
               ? 'En cheques el criterio es valuar la cartera a valor nominal (1,00): así la diferencia contra lo pagado se reconoce como ganancia en el momento del descuento.'
-              : 'El criterio estándar es el margen fijo de 0,050.'}</div>
+              : 'Con margen fijo se asume un margen por unidad; a cotización de cierre se valúa contra el blue comprador del último día del período.'}</div>
           </div>
           <div className="card param">
             <p className="param-name">Gastos</p>
