@@ -78,13 +78,34 @@ export const DIAS_HACIA_ATRAS = 5
 /** Por encima de esto las fuentes no están diciendo lo mismo y hay que mirarlo. */
 export const DISPERSION_TOLERABLE = 0.015
 
-/** El día argentino de una lectura. El servidor corre en UTC: de noche ya sería mañana. */
+/**
+ * El día argentino de una lectura. El servidor corre en UTC: de noche ya sería mañana.
+ *
+ * ── POR QUÉ EL FORMATEADOR ES UNO SOLO Y HAY MEMORIA (11/12/2026) ──────────
+ * Construir un `Intl.DateTimeFormat` cuesta unos 60 microsegundos. Parece nada hasta que
+ * se llama un millón de veces: el tablero mira trece meses por seis monedas sobre todas
+ * las lecturas de cotizaciones, y creando uno por llamada tardaba VEINTICINCO SEGUNDOS.
+ * En producción eso es un error de servidor, que durante la navegación el navegador
+ * muestra como una excepción sin explicación.
+ *
+ * El formateador se crea una vez, y además se recuerda el día de cada marca de tiempo:
+ * las lecturas de un mismo día comparten muchas, así que la memoria se paga sola.
+ */
+const FORMATO_AR = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Argentina/Buenos_Aires',
+})
+const diasVistos = new Map<string, string>()
+
 export function diaArgentino(iso: string): string {
+  const guardado = diasVistos.get(iso)
+  if (guardado !== undefined) return guardado
   const d = new Date(iso)
-  if (isNaN(d.getTime())) return ''
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Argentina/Buenos_Aires',
-  }).format(d)
+  const dia = isNaN(d.getTime()) ? '' : FORMATO_AR.format(d)
+  // Un tope por las dudas: esto vive en el proceso del servidor, que atiende muchas
+  // pantallas, y una memoria que solo crece termina siendo una pérdida.
+  if (diasVistos.size > 50_000) diasVistos.clear()
+  diasVistos.set(iso, dia)
+  return dia
 }
 
 const redondo = (v: number) => Math.round(v * 100) / 100
@@ -108,15 +129,22 @@ export function cierreDeMercado(
   // comprador es el criterio: una fuente que publica un valor único sin declarar que es
   // la compra —monitorargy— queda afuera, porque usar su venta como si fuera compra
   // inventaría el dato que justamente se quiso dejar de inventar.
-  const utiles = filas.filter(f =>
-    f.clave === clave
-    && typeof f.compra === 'number' && isFinite(f.compra) && f.compra > 0
-    && diaArgentino(f.tomada_en) !== ''
-    && diaArgentino(f.tomada_en) <= hasta)
+  //
+  // El día de cada lectura se calcula UNA vez y viaja con ella: antes se resolvía tres
+  // veces por fila —al filtrar, al juntar los días y al elegir la última de cada
+  // fuente—, y sobre decenas de miles de lecturas eso se nota.
+  const utiles: { f: FilaCierre; dia: string }[] = []
+  for (const f of filas) {
+    if (f.clave !== clave) continue
+    if (typeof f.compra !== 'number' || !isFinite(f.compra) || f.compra <= 0) continue
+    const dia = diaArgentino(f.tomada_en)
+    if (dia === '' || dia > hasta) continue
+    utiles.push({ f, dia })
+  }
   if (!utiles.length) return null
 
   // El día del cierre: el más reciente con datos, sin pasarse de la ventana.
-  const dias = Array.from(new Set(utiles.map(f => diaArgentino(f.tomada_en)))).sort()
+  const dias = Array.from(new Set(utiles.map(u => u.dia))).sort()
   const dia = dias[dias.length - 1]
   const limite = new Date(`${hasta}T12:00:00Z`)
   limite.setUTCDate(limite.getUTCDate() - DIAS_HACIA_ATRAS)
@@ -125,8 +153,8 @@ export function cierreDeMercado(
   // La ÚLTIMA lectura de cada fuente ese día: el cierre es el valor con el que terminó la
   // jornada, no el promedio de todas las lecturas intradiarias.
   const ultimaPorFuente = new Map<string, FilaCierre>()
-  for (const f of utiles) {
-    if (diaArgentino(f.tomada_en) !== dia) continue
+  for (const { f, dia: suDia } of utiles) {
+    if (suDia !== dia) continue
     const previa = ultimaPorFuente.get(f.fuente)
     if (!previa || f.tomada_en > previa.tomada_en) ultimaPorFuente.set(f.fuente, f)
   }

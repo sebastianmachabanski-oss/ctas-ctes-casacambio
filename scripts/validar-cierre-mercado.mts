@@ -158,5 +158,35 @@ console.log('\n── Sin datos, no se inventa ───────────
   assert(cierreDeMercado(cero, 'usd', '2026-11-30') === null, 'una compra en cero no es un dato')
 }
 
+console.log('\n── Y rápido, que es parte de que funcione ─────────────────')
+{
+  // El tablero resuelve el cierre de trece meses por seis monedas sobre TODAS las
+  // lecturas. Con un `Intl.DateTimeFormat` creado por llamada eso tardaba veinticinco
+  // segundos y la pantalla se caía en producción con un error que no decía nada
+  // (11/12/2026). Esto no mide una optimización: mide que la pantalla cargue.
+  const claves = ['blue', 'oficial', 'usdt', 'eur', 'brl']
+  const fuentes = ['dolarhoy', 'dolarapi', 'monitorargy']
+  const muchas: FilaCierre[] = []
+  for (let d = 0; d < 8; d++) {
+    for (let q = 0; q < 96; q++) {
+      for (const f of fuentes) for (const c of claves) {
+        muchas.push({
+          fuente: f, clave: c, compra: 1400, venta: 1450,
+          tomada_en: new Date(Date.UTC(2026, 11, 3 + d, 0, q * 15)).toISOString(),
+        })
+      }
+    }
+  }
+  const pares = ['usd', 'eur', 'brl', 'usdt', 'gbp', 'chq']
+  const t0 = Date.now()
+  for (let mes = 0; mes < 13; mes++) {
+    for (const par of pares) cierreDeMercado(muchas, par, '2026-12-11')
+  }
+  const seg = (Date.now() - t0) / 1000
+  assert(seg < 2,
+    `${muchas.length.toLocaleString('es-AR')} lecturas × 13 meses × 6 monedas en menos de 2 s`,
+    `tardó ${seg.toFixed(1)} s`)
+}
+
 console.log(`\n${ok} OK, ${fail} fallidas\n`)
 process.exit(fail ? 1 : 0)
