@@ -4,7 +4,10 @@ import GananciasView from '@/components/ganancias/GananciasView'
 import NavGanancias from '@/components/ganancias/NavGanancias'
 import { veGanancias } from '@/lib/roles'
 import { esPeriodoValido, hoyArgentina, rangoDe } from '@/lib/periodos'
-import { cargarGanancias, cargarCriterio, cargarCierres } from '@/lib/ganancias-datos'
+import {
+  cargarGanancias, cargarCriterio, cargarCierres, cargarPosicion,
+} from '@/lib/ganancias-datos'
+import { addDays } from '@/lib/periodos'
 
 // Módulo de Ganancias — exclusivo del rol superadmin (ver src/lib/roles.ts).
 // Réplica de la solapa COLO: el servidor agrega por día las operaciones COMPRA/VENTA/
@@ -69,9 +72,16 @@ export default async function GananciasPage({
   // Los cierres se traen para todas las monedas de una vez: la pantalla deja cambiar de
   // moneda sin recargar, y volver al servidor en cada cambio sería ir a buscar algo que
   // ya se podía traer junto.
-  const [criterio, cierres] = await Promise.all([
+  //
+  // LA TENENCIA va con el día ANTERIOR al período y su cotización: es la foto con la que
+  // se abre. Lo que valúa el criterio "a cotización de cierre" es lo que la casa tenía
+  // puesto, no el desbalance de estos días.
+  const vispera = addDays(ini, -1)
+  const [criterio, cierres, cierresVispera, posicion] = await Promise.all([
     cargarCriterio(supabase),
     cargarCierres(supabase, fin),
+    cargarCierres(supabase, vispera),
+    cargarPosicion(supabase, vispera),
   ])
 
   // El período viaja a las otras vistas para no perderlo al cambiar de pantalla.
@@ -92,6 +102,8 @@ export default async function GananciasPage({
       rHasta={esRango ? searchParams.hasta! : ''}
       hoy={hoy}
       cierres={cierres}
+      cierresVispera={cierresVispera}
+      posicion={posicion}
       finPeriodo={fin}
       criterio={criterio}
     />

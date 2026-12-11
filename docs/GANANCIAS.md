@@ -570,7 +570,54 @@ Lo cuida `scripts/validar-criterio-valuacion.mts`, que además comprueba lo que 
 todo esto: que con el mismo criterio las tres pantallas —que calculan por caminos
 distintos— den el mismo número.
 
-**Lo que esto NO resuelve todavía** (ver 4.6 del roadmap): lo que se valúa sigue siendo
-el desbalance del período y no la posición acumulada. En un mes cualquiera ese desbalance
-es ruido de calendario: medido sobre la base real, los mensuales suman 36,5 veces el
-anual, porque se compensan entre sí.
+### Lo que se valúa es la TENENCIA, no el desbalance del período (11/12/2026)
+
+Hasta hoy, lo que la pantalla llamaba "stock" era `compras − ventas` **del período**. Eso
+no es lo que la casa tiene: es cuánto se desbalanceó en los días que se eligieron.
+
+El ejemplo que lo muestra:
+
+| | Compra | Vende | "Stock" que valuaba |
+|---|---|---|---|
+| Lunes | 1.000 | 0 | **1.000** |
+| Martes | 0 | 1.000 | **1.000** |
+| La semana | 1.000 | 1.000 | **0** |
+
+Mismos datos, dos respuestas. Por eso la suma de los doce meses no daba el año: sobre la
+base real, los desbalances mensuales sumaban **36,5 veces** el anual.
+
+**La fórmula que lo reemplaza**, para el criterio a cotización de cierre:
+
+```
+  P₀ × (c₁ − c₀)     lo que ya tenía, que cambió de precio
++ qC × (c₁ − t₁)     lo comprado, más barato que el cierre
++ qV × (t₂ − c₁)     lo vendido, más caro que el cierre
+```
+
+Tiene dos propiedades que la anterior no tenía:
+
+- **Generaliza el spread.** Cuando se compró y se vendió lo mismo, los dos últimos
+  términos dan exactamente `calzado × (t₂ − t₁)`, el número de siempre, cierre el precio
+  donde cierre.
+- **Es aditiva.** La suma de los meses da el año, porque el cierre de uno es la apertura
+  del siguiente. Eso es lo que hace que el resultado deje de depender de con qué lupa se
+  mire.
+
+**Qué significa cada criterio con la tenencia:**
+
+| Criterio | Qué reconoce |
+|---|---|
+| **Al costo** | Nada de la tenencia. Solo lo comprado y vendido. El más prudente, y el único que no depende de ninguna cotización |
+| **Margen fijo** | El margen de lo que ENTRÓ en el período, con signo. No de toda la tenencia: si no, los mismos cincuenta mil dólares dejarían la misma ganancia todos los meses sin que pase nada |
+| **A cotización de cierre** | La fórmula completa |
+
+**De dónde sale la tenencia:** del RPC `posicion_acumulada`
+(`migrations/2026-12-11_posicion_acumulada.sql`), que suma TODOS los movimientos hasta la
+fecha —no solo compras y ventas: un ingreso o un egreso también cambian lo que hay en la
+caja—. El tablero pide la apertura de cada uno de sus trece meses.
+
+**Si la base no corrió esa migración**, las tres pantallas siguen andando con el cálculo
+anterior. Lo que se pierde es la valuación contra la tenencia, no la pantalla.
+
+Lo cuida `scripts/validar-posicion-acumulada.mts`, que comprueba la aditividad y, de
+paso, deja demostrado que el cálculo viejo no la cumplía.

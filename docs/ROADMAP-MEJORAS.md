@@ -380,10 +380,15 @@ hoy, así que conviene sacarlas recién cuando estén las nuevas.
 > cómo viene el negocio". Se vende después de 4.0, nunca antes: un tablero lindo sobre un
 > número que deja afuera dos monedas es peor que no tenerlo.
 
-### 4.6. Valuar la posición de verdad, y devengar los cheques — **14 a 20 h**
+### 4.6. Valuar la posición de verdad, y devengar los cheques — **parcialmente HECHO**
 
 Surgió el 24/11/2026 de una pregunta del cliente sobre el principio de prudencia. El
 razonamiento contable completo está en `docs/GANANCIAS.md`; acá va el trabajo.
+
+> **Hecho el 11/12/2026:** la valuación contra la posición acumulada y la cotización de
+> cierre real. Queda pendiente **devengar los cheques**, el tercer punto de abajo, y
+> cargar el histórico de cotizaciones anterior al 19/11/2026 (3 a 5 h) para que el
+> tablero pueda valuar los meses viejos. Detalle en `docs/GANANCIAS.md`.
 
 Son dos cosas, y la primera es más grave de lo que parece.
 

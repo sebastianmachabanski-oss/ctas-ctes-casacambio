@@ -82,6 +82,17 @@ export type Cfg = {
   gastos: boolean
   /** Sumar el resultado de las transferencias (op = 'T'). */
   transferencias: boolean
+  /**
+   * LA TENENCIA (11/12/2026). Cuántas unidades de la moneda tenía la casa al cierre del
+   * día ANTERIOR al período, y a qué precio cerró ese día.
+   *
+   * Solo lo usa el criterio `mtm`, que es el único que necesita saber qué tiene la casa
+   * además de qué operó. Sin esto, "a cotización de cierre" valuaba el desbalance del
+   * período como si fuera la tenencia — ver la cabecera de `calcPar`.
+   */
+  pos0?: number
+  /** Cotización de cierre del día anterior al período. */
+  cot0?: number
 }
 
 /**
@@ -110,6 +121,33 @@ export const cotizacionUsd = (dias: DiaAgg[]) => cotizacionPar(dias, 'usd')
  *
  * La ganancia es de PERÍODO, no de transacción: nace del calce entre lo comprado y lo
  * vendido, así que una compra no genera ganancia hasta que se vende. Ver docs/GANANCIAS.md.
+ *
+ * ── QUÉ SE VALÚA, SEGÚN EL CRITERIO (11/12/2026) ───────────────────────────
+ * Los tres criterios contestan la misma pregunta —cuánta ganancia le corresponde a lo
+ * que se compró y todavía no se vendió— de tres maneras que no son equivalentes:
+ *
+ *   costo  Nada. La tenencia no genera resultado hasta que se vende. El más prudente, y
+ *          el único que no depende de ninguna cotización.
+ *
+ *   fijo   Un margen por cada unidad QUE ENTRÓ en el período (comprado − vendido, con
+ *          signo). No se aplica a toda la tenencia: si se aplicara, los mismos cincuenta
+ *          mil dólares dejarían la misma ganancia todos los meses sin que pase nada.
+ *
+ *   mtm    La fórmula completa, que necesita la tenencia inicial y los dos cierres:
+ *
+ *            P₀ × (c₁ − c₀)     lo que ya tenía, que cambió de precio
+ *          + qC × (c₁ − t₁)     lo comprado, más barato que el cierre
+ *          + qV × (t₂ − c₁)     lo vendido, más caro que el cierre
+ *
+ *          Los dos últimos términos, cuando se compró y se vendió lo mismo, dan
+ *          exactamente el spread de siempre: la fórmula no reemplaza lo anterior, lo
+ *          generaliza. Y es ADITIVA — la suma de los meses da el año, porque el cierre
+ *          de uno es la apertura del siguiente—, que es justo lo que el cálculo viejo no
+ *          cumplía: medido sobre la base real, los desbalances mensuales sumaban 36,5
+ *          veces el anual.
+ *
+ * Sin `pos0`/`cot0`, `mtm` cae al comportamiento viejo —valuar el desbalance del
+ * período—, que es lo que hace falta mientras una pantalla no tenga la tenencia a mano.
  *
  * OJO: el `neto` que devuelve incluye los gastos y las transferencias ENTEROS, que son del
  * negocio y no de la moneda. Por eso los `neto` de dos monedas no se suman — para eso está
@@ -140,12 +178,34 @@ export function calcPar(dias: DiaAgg[], cfg: Cfg, cotPar: number | null) {
   const t1 = vC ? aC / vC : 0, t2 = vV ? aV / vV : 0
   const spread = (vC && vV) ? t2 - t1 : 0
   const calzado = Math.min(vC, vV), stock = Math.abs(vC - vV)
+
+  // Con tenencia, `mtm` usa la fórmula completa y reemplaza también al término del
+  // calce: los tres sumandos ya contienen el spread. Sin tenencia se mantiene el cálculo
+  // viejo, para que una pantalla que todavía no la pasa siga dando lo de siempre.
+  const conTenencia = cfg.resid === 'mtm' && cfg.pos0 != null && cfg.cot0 != null
   let gResid = 0
-  if (cfg.resid === 'fijo') gResid = stock * cfg.margen
-  else if (cfg.resid === 'mtm') gResid = vC >= vV ? stock * (cfg.cierre - t1) : stock * (t2 - cfg.cierre)
-  const neto = calzado * spread + gResid + g + ttEnPesos
+  let porCalce = calzado * spread
+  if (conTenencia) {
+    const p0 = cfg.pos0!, c0 = cfg.cot0!, c1 = cfg.cierre
+    // Se reparte igual que lo muestra la pantalla: lo que aportó la tenencia por un lado
+    // y lo que aportaron las operaciones por el otro.
+    gResid = p0 * (c1 - c0)
+    porCalce = vC * (c1 - t1) + vV * (t2 - c1)
+  } else if (cfg.resid === 'fijo') {
+    // CON SIGNO, no en valor absoluto: si se vendió más de lo que se compró, la tenencia
+    // bajó y no hay margen nuevo que reconocer. En valor absoluto, reducir el stock
+    // sumaba ganancia igual que aumentarlo.
+    gResid = (vC - vV) * cfg.margen
+  } else if (cfg.resid === 'mtm') {
+    gResid = vC >= vV ? stock * (cfg.cierre - t1) : stock * (t2 - cfg.cierre)
+  }
+  const neto = porCalce + gResid + g + ttEnPesos
   return {
     vC, aC, vV, aV, t1, t2, spread, calzado, stock, gResid, g, neto,
+    /** Lo que aportaron las operaciones. Con tenencia no es `calzado × spread`. */
+    porCalce,
+    /** Si el resultado se calculó contra la tenencia real o contra el desbalance. */
+    conTenencia,
     ttMoneda, ttEnPesos,
     // Hubo transferencias pero no se pudieron pasar a pesos: sin operaciones del par en el
     // período no hay cotización de la cual tomarla. Se avisa en vez de sumar cero como si
@@ -171,9 +231,16 @@ export type AporteMoneda = {
   t2: number
   /** Spread por unidad: t2 − t1. */
   spread: number
-  /** Ganancia del calce: calzado × spread. */
+  /**
+   * Lo que aportaron las operaciones. Sin tenencia es `calzado × spread`; con tenencia,
+   * lo comprado y lo vendido medidos contra el precio de cierre, que lo generaliza.
+   */
   porSpread: number
-  /** Valuación del stock según el supuesto del par. */
+  /**
+   * Lo que aportó la TENENCIA. Con el criterio a cotización de cierre es lo que ya se
+   * tenía multiplicado por cuánto se movió el precio; con margen fijo, el margen de lo
+   * que entró en el período; al costo, cero.
+   */
   valuacionStock: number
   /** Lo que aporta esta moneda: porSpread + valuacionStock. */
   aporta: number
@@ -215,6 +282,13 @@ export type OpcionesComposicion = {
   transferencias: boolean
   /** Supuesto de valuación por par. Lo que no venga usa `SUPUESTOS_PAR`. */
   supuestos?: Partial<Record<ParKey, Supuesto>>
+  /**
+   * La tenencia al abrir el período y el precio de ese día, por moneda (11/12/2026).
+   *
+   * Sin esto, el criterio "a cotización de cierre" valúa el desbalance del período en
+   * vez de lo que la casa tiene. Ver la cabecera de `calcPar`.
+   */
+  tenencia?: Partial<Record<ParKey, { pos0: number; cot0: number }>>
   /** Monedas a considerar. Por defecto, todas. */
   pares?: ParKey[]
 }
@@ -242,10 +316,12 @@ export function componer(dias: DiaAgg[], op: OpcionesComposicion): Composicion {
     const cot = cotizacionPar(dias, par)
 
     // Gastos y transferencias APAGADOS: acá se busca solo lo que aporta la moneda.
+    const t = op.tenencia?.[par]
     const r = calcPar(dias, {
       ops: new Set(['COMPRA', 'VENTA']), par, cc: op.cc,
       resid: sup.resid, margen: sup.margen, cierre: sup.cierre,
       gastos: false, transferencias: false,
+      pos0: t?.pos0, cot0: t?.cot0,
     }, cot)
 
     const operado = r.vC + r.vV
@@ -260,7 +336,10 @@ export function componer(dias: DiaAgg[], op: OpcionesComposicion): Composicion {
 
     if (operado === 0 && ttMoneda === 0) { sinMovimiento.push(par); continue }
 
-    const porSpread = r.calzado * r.spread
+    // Con tenencia, lo que aportan las operaciones ya no es `calzado × spread`: la
+    // fórmula reparte entre lo comprado y lo vendido contra el precio de cierre. Lo
+    // calcula `calcPar`, que es quien sabe cuál de los dos caminos tomó.
+    const porSpread = r.porCalce
     monedas.push({
       par, nombre: NOMBRE_PAR[par],
       operado, calzado: r.calzado, stock: r.stock,

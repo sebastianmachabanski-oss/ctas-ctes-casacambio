@@ -32,7 +32,7 @@ const COLOR: Record<string, string> = {
 }
 
 export default function ComposicionView({
-  dias, periodo, fecha, rDesde, rHasta, hoy, nav, supuestos, criterio,
+  dias, periodo, fecha, rDesde, rHasta, hoy, nav, supuestos, criterio, tenencia,
 }: {
   dias: DiaAgg[]
   periodo: string; fecha: string; rDesde: string; rHasta: string; hoy: string
@@ -47,6 +47,8 @@ export default function ComposicionView({
    */
   supuestos: Record<ParKey, Supuesto>
   criterio: CriterioCasa
+  /** La tenencia al abrir el período, por moneda. Vacío si esta base no la tiene. */
+  tenencia: Partial<Record<ParKey, { pos0: number; cot0: number }>>
 }) {
   const esRango = !!(rDesde && rHasta)
   const [cc, setCc] = useState(true)
@@ -54,8 +56,8 @@ export default function ComposicionView({
   const [transferencias, setTransferencias] = useState(true)
 
   const c = useMemo(
-    () => componer(dias, { cc, gastos, transferencias, supuestos }),
-    [dias, cc, gastos, transferencias, supuestos],
+    () => componer(dias, { cc, gastos, transferencias, supuestos, tenencia }),
+    [dias, cc, gastos, transferencias, supuestos, tenencia],
   )
 
   // QUÉ CRITERIO SE USÓ. Solo cuando no es el estándar: si fuera siempre, se volvería

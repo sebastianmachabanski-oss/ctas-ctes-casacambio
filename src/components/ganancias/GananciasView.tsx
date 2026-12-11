@@ -7,6 +7,7 @@ import {
 } from '@/lib/ganancias-composicion'
 import { textoDeCierre, type Cierre } from '@/lib/cotizaciones/cierre'
 import { type CriterioCasa } from '@/lib/ganancias-criterio'
+import type { Tenencia } from '@/lib/ganancias-datos'
 
 // "COMPRA" -> "Compra" en los chips de operación.
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -31,7 +32,7 @@ const monedasConSaldo = (t: TTAgg) =>
     .map(k => [k, t[k]] as const)
     .filter(([, v]) => Math.round(v) !== 0)
 
-export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNegativos, periodo, fecha, rDesde, rHasta, hoy, nav, cierres, finPeriodo, criterio }: {
+export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNegativos, periodo, fecha, rDesde, rHasta, hoy, nav, cierres, cierresVispera, posicion, finPeriodo, criterio }: {
   dias: DiaAgg[]
   /** La navegación entre las tres vistas. Llega armada del servidor: es un Link y no
       puede construirse acá sin leer la URL con un hook que exigiría Suspense. */
@@ -57,6 +58,14 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
    * guardarlo: para cambiar el criterio de la casa está su propia pantalla.
    */
   criterio: CriterioCasa
+  /** Las cotizaciones del día anterior al período: el precio con el que se abre. */
+  cierresVispera: Record<ParKey, Cierre | null>
+  /**
+   * La tenencia de cada moneda al abrir el período (11/12/2026), o `null` si esta base
+   * todavía no corrió `migrations/2026-12-11_posicion_acumulada.sql`. Sin ella, "a
+   * cotización de cierre" vuelve a valuar el desbalance del período y la pantalla lo dice.
+   */
+  posicion: Record<ParKey, Tenencia> | null
 }) {
   const esRango = !!(rDesde && rHasta)
 
@@ -96,7 +105,24 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
   }, [])
 
   const cotPar = useMemo(() => cotizacionPar(dias, cfg.par), [dias, cfg.par])
-  const r = useMemo(() => calcPar(dias, cfg, cotPar), [dias, cfg, cotPar])
+
+  // LA TENENCIA CON LA QUE SE ABRE EL PERÍODO. Respeta el mismo interruptor de cuenta
+  // corriente que el resto del cálculo: si las operaciones por cuenta corriente entran
+  // al volumen, su saldo también es exposición al precio.
+  //
+  // Hace falta la tenencia Y el precio de la víspera: sin los dos no se puede saber
+  // cuánto se movió lo que ya se tenía, y el cálculo cae al de antes.
+  const tenencia = useMemo(() => {
+    const t = posicion?.[cfg.par]
+    const c0 = cierresVispera[cfg.par]?.valor
+    if (!t || c0 == null) return null
+    return { pos0: t.caja + (cfg.cc ? t.cc : 0), cot0: c0 }
+  }, [posicion, cierresVispera, cfg.par, cfg.cc])
+
+  const r = useMemo(
+    () => calcPar(dias, { ...cfg, pos0: tenencia?.pos0, cot0: tenencia?.cot0 }, cotPar),
+    [dias, cfg, cotPar, tenencia],
+  )
   // Equivalente en dólares del mismo resultado. Por construcción se cumple exacto que
   // netoUsd × cotUsd = neto en pesos, así que los dos paneles nunca se contradicen.
   const cotUsd = useMemo(() => cotizacionUsd(dias), [dias])
@@ -313,8 +339,19 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
             <div style={{ padding: '9px 0', fontSize: 13.5, color: 'var(--muted)' }}>Sin datos para este par en el período.</div>
           ) : ([
             [`Vendiste a <b>$ ${fmt3.format(r.t2)}</b> promedio y compraste a <b>$ ${fmt3.format(r.t1)}</b> → diferencia`, `$ ${fmt3.format(r.spread)}`, r.spread >= 0 ? 'pos' : 'neg'],
-            [`<b>${sym} ${fmt0.format(r.calzado)}</b> comprados y vendidos × esa diferencia`, ars(Math.round(r.calzado * r.spread)), r.calzado * r.spread >= 0 ? 'pos' : 'neg'],
-            [`<b>${sym} ${fmt0.format(r.stock)}</b> en ${esChq ? 'cartera' : 'stock'}, ${cfg.resid === 'fijo' ? `a margen fijo $ ${fmt3.format(cfg.margen)}` : cfg.resid === 'costo' ? 'valuados al costo' : esChq ? `valuados a nominal $ ${fmt3.format(cfg.cierre)}` : `valuados a cierre $ ${fmt0.format(cfg.cierre)}`}`, ars(Math.round(r.gResid)), r.gResid > 0 ? 'pos' : ''],
+            // CON TENENCIA el reparto es otro, porque se está midiendo otra cosa: lo
+            // comprado y lo vendido se miden cada uno contra el precio de cierre, y lo
+            // que ya se tenía aporta por cuánto se movió el precio. Sin tenencia, el
+            // calce de siempre y el desbalance del período.
+            ...(r.conTenencia
+              ? [
+                [`<b>${sym} ${fmt0.format(r.vC)}</b> comprados a ${fmt3.format(r.t1)} y <b>${sym} ${fmt0.format(r.vV)}</b> vendidos a ${fmt3.format(r.t2)}, contra el cierre de ${fmt0.format(cfg.cierre)}`, ars(Math.round(r.porCalce)), r.porCalce >= 0 ? 'pos' : 'neg'],
+                [`<b>${sym} ${fmt0.format(tenencia!.pos0)}</b> que ya tenía, de ${fmt0.format(tenencia!.cot0)} a ${fmt0.format(cfg.cierre)}`, ars(Math.round(r.gResid)), r.gResid >= 0 ? 'pos' : 'neg'],
+              ]
+              : [
+                [`<b>${sym} ${fmt0.format(r.calzado)}</b> comprados y vendidos × esa diferencia`, ars(Math.round(r.calzado * r.spread)), r.calzado * r.spread >= 0 ? 'pos' : 'neg'],
+                [`<b>${sym} ${fmt0.format(r.stock)}</b> en ${esChq ? 'cartera' : 'stock'}, ${cfg.resid === 'fijo' ? `a margen fijo $ ${fmt3.format(cfg.margen)}` : cfg.resid === 'costo' ? 'valuados al costo' : esChq ? `valuados a nominal $ ${fmt3.format(cfg.cierre)}` : `valuados a cierre $ ${fmt0.format(cfg.cierre)}`}`, ars(Math.round(r.gResid)), r.gResid > 0 ? 'pos' : ''],
+              ]),
             ['Gastos del período', ars(Math.round(r.g)), r.g < 0 ? 'neg' : ''],
             ['<b>Ganancia neta</b>', ars(Math.round(r.neto)), r.neto >= 0 ? 'pos' : 'neg'],
             ...(cotUsd !== null

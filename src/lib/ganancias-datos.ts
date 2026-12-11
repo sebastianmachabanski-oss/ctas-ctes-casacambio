@@ -226,3 +226,69 @@ export async function cargarCierresPorMes(
     return out
   }
 }
+
+// ── LA TENENCIA (11/12/2026) ───────────────────────────────────────────────
+//
+// Cuántas unidades de cada moneda tiene la casa a una fecha, acumulado desde el primer
+// movimiento. Es lo que el criterio "a cotización de cierre" valúa, en lugar del
+// desbalance del período, que no es lo que la casa tiene sino cuánto se desbalanceó.
+//
+// Sale del RPC `posicion_acumulada` (migrations/2026-12-11_posicion_acumulada.sql) y no
+// de los días que ya trae `cargarGanancias`: esos vienen filtrados a COMPRA/VENTA/GASTOS
+// y recortados al período, y la tenencia necesita TODAS las operaciones desde siempre —
+// un ingreso o un egreso también cambian lo que hay en la caja.
+
+/** La tenencia de una moneda, separada como la separa el resto del sistema. */
+export type Tenencia = { caja: number; cc: number }
+
+/** Qué columna de `posicion_acumulada` le corresponde a cada par. */
+const COLUMNA_POS: Record<ParKey, [string, string | null]> = {
+  usd: ['dolares', 'cc_dolares'],
+  eur: ['euros', 'cc_euros'],
+  brl: ['reales', 'cc_reales'],
+  usdt: ['usdt', 'cc_usdt'],
+  gbp: ['libras', 'cc_libras'],
+  // CHEQUES no tiene pata de cuenta corriente: en cuenta corriente el cheque se registra
+  // en CHEQUES con la contrapartida en CC PESOS. Lo mismo que ya documenta `cargarGanancias`.
+  chq: ['cheques', null],
+}
+
+/**
+ * La tenencia de cada moneda al cierre de `hasta`.
+ *
+ * Devuelve ceros si el RPC todavía no existe en esta base: una instalación que no corrió
+ * la migración tiene que seguir mostrando Ganancias, con el cálculo de antes, en vez de
+ * una pantalla rota. Lo que se pierde es la valuación contra la tenencia, y eso la
+ * pantalla lo dice.
+ */
+export async function cargarPosicion(
+  supabase: any, hasta: string,
+): Promise<Record<ParKey, Tenencia> | null> {
+  const { data, error } = await supabase.rpc('posicion_acumulada', { p_hasta: hasta })
+  if (error || !data) return null
+  const t = data as Record<string, number>
+  const out = {} as Record<ParKey, Tenencia>
+  for (const par of CLAVES_PAR) {
+    const [caja, cc] = COLUMNA_POS[par]
+    out[par] = { caja: Number(t[caja]) || 0, cc: cc ? Number(t[cc]) || 0 : 0 }
+  }
+  return out
+}
+
+/**
+ * La tenencia a VARIAS fechas, en paralelo.
+ *
+ * Lo usa el tablero, que necesita la apertura de cada uno de los trece meses. Son trece
+ * agregaciones sobre una tabla con índice por fecha: para la escala de una casa de cambio
+ * —decenas de miles de filas— es instantáneo, y evita una consulta con ventanas que
+ * nadie podría leer después.
+ */
+export async function cargarPosiciones(
+  supabase: any, fechas: string[],
+): Promise<Record<string, Record<ParKey, Tenencia> | null>> {
+  const unicas = Array.from(new Set(fechas))
+  const resultados = await Promise.all(unicas.map(f => cargarPosicion(supabase, f)))
+  const out: Record<string, Record<ParKey, Tenencia> | null> = {}
+  unicas.forEach((f, i) => { out[f] = resultados[i] })
+  return out
+}

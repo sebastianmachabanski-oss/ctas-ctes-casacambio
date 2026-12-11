@@ -4,7 +4,11 @@ import ComposicionView from '@/components/ganancias/ComposicionView'
 import NavGanancias from '@/components/ganancias/NavGanancias'
 import { veGanancias } from '@/lib/roles'
 import { esPeriodoValido, hoyArgentina, rangoDe } from '@/lib/periodos'
-import { cargarGanancias, cargarCriterio, cargarCierres } from '@/lib/ganancias-datos'
+import {
+  cargarGanancias, cargarCriterio, cargarCierres, cargarPosicion,
+} from '@/lib/ganancias-datos'
+import { addDays } from '@/lib/periodos'
+import { PARES, type ParKey } from '@/lib/ganancias-composicion'
 import { supuestosDe } from '@/lib/ganancias-criterio'
 
 // De dónde sale la ganancia del período (24/11/2026).
@@ -59,11 +63,26 @@ export default async function ComposicionPage({
   // El criterio de valuación de la casa y los cierres del período. Antes esta pantalla
   // usaba siempre el supuesto por defecto, así que podía contradecir a Ganancias para el
   // mismo mes. Ver src/lib/ganancias-criterio.ts.
-  const [criterio, cierres] = await Promise.all([
+  const vispera = addDays(ini, -1)
+  const [criterio, cierres, cierresVispera, posicion] = await Promise.all([
     cargarCriterio(supabase),
     cargarCierres(supabase, fin),
+    cargarCierres(supabase, vispera),
+    cargarPosicion(supabase, vispera),
   ])
   const supuestos = supuestosDe(criterio, cierres)
+
+  // La tenencia con la que abre el período. Esta pantalla siempre incluye las patas de
+  // cuenta corriente en el volumen, así que la tenencia también las suma: es el mismo
+  // criterio, y mezclarlos daría un resultado que no cierra contra el de Ganancias.
+  const tenencia = {} as Record<ParKey, { pos0: number; cot0: number }>
+  if (posicion) {
+    for (const par of PARES) {
+      const c0 = cierresVispera[par]?.valor
+      if (c0 == null) continue
+      tenencia[par] = { pos0: posicion[par].caja + posicion[par].cc, cot0: c0 }
+    }
+  }
 
   const qs = new URLSearchParams(
     esRango ? { desde: searchParams.desde!, hasta: searchParams.hasta! } : { p, fecha },
@@ -80,6 +99,7 @@ export default async function ComposicionPage({
       hoy={hoy}
       supuestos={supuestos}
       criterio={criterio}
+      tenencia={tenencia}
     />
   )
 }

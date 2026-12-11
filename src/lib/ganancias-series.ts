@@ -81,6 +81,12 @@ export function serieMensual(
    * el correcto cuando el criterio es el margen fijo: ahí el precio no interviene.
    */
   supuestosDelMes?: (finDeMes: string) => OpcionesComposicion['supuestos'],
+  /**
+   * La tenencia con la que abre cada mes (11/12/2026). Igual que los supuestos: la de
+   * octubre no es la de noviembre, y con una sola para los trece la línea de tenencia
+   * mostraría un movimiento que nunca existió.
+   */
+  tenenciaDelMes?: (finDeMes: string) => OpcionesComposicion['tenencia'],
 ): MesSerie[] {
   const porMes = new Map<string, DiaAgg[]>()
   for (const d of dias) {
@@ -100,8 +106,12 @@ export function serieMensual(
     const [a, m] = mes.split('-').map(Number)
     // El último día del mes: el 0 del mes siguiente, que JavaScript resuelve solo.
     const finDeMes = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10)
-    const c = componer(delMes, supuestosDelMes
-      ? { ...op, supuestos: supuestosDelMes(finDeMes) }
+    const c = componer(delMes, (supuestosDelMes || tenenciaDelMes)
+      ? {
+        ...op,
+        ...(supuestosDelMes ? { supuestos: supuestosDelMes(finDeMes) } : {}),
+        ...(tenenciaDelMes ? { tenencia: tenenciaDelMes(finDeMes) } : {}),
+      }
       : op)
     // El año solo donde informa: en enero, que marca el corte, y en el primero de la
     // serie. Repetirlo en los trece es ruido que no se lee.

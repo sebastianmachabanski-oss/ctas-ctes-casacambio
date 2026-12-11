@@ -4,11 +4,15 @@ import TableroView from '@/components/ganancias/TableroView'
 import NavGanancias from '@/components/ganancias/NavGanancias'
 import { veGanancias } from '@/lib/roles'
 import { hoyArgentina } from '@/lib/periodos'
-import { cargarGanancias, cargarCriterio, cargarCierresPorMes } from '@/lib/ganancias-datos'
-import { supuestosDe, esElPorDefecto, describirCriterio } from '@/lib/ganancias-criterio'
-import { PARES, NOMBRE_PAR } from '@/lib/ganancias-composicion'
 import {
-  compararUltimo, inicioDeVentana, serieMensual, tramoDeComparacion, MESES_TABLERO,
+  cargarGanancias, cargarCriterio, cargarCierresPorMes, cargarPosiciones, cargarCierres,
+} from '@/lib/ganancias-datos'
+import { supuestosDe, esElPorDefecto, describirCriterio } from '@/lib/ganancias-criterio'
+import { PARES, NOMBRE_PAR, type ParKey } from '@/lib/ganancias-composicion'
+import { addDays } from '@/lib/periodos'
+import {
+  compararUltimo, inicioDeVentana, serieMensual, tramoDeComparacion, mesesHasta,
+  MESES_TABLERO,
 } from '@/lib/ganancias-series'
 
 // Tablero de Ganancias (24/11/2026): trece meses y la comparación.
@@ -81,14 +85,39 @@ export default async function TableroPage({
   // El cierre va por MES y no uno solo para los trece: el de octubre no es el de
   // noviembre, y valuar todo contra el mismo precio dibujaría en la línea de tenencia un
   // movimiento que nunca existió. Las lecturas se traen de una sola consulta.
-  const [criterio, cierresDe] = await Promise.all([
+  //
+  // LA TENENCIA TAMBIÉN VA POR MES: la de octubre no es la de noviembre. Se pide la
+  // apertura de cada uno —el día anterior al primero— en paralelo. Son trece
+  // agregaciones sobre una tabla con índice por fecha: para la escala de una casa de
+  // cambio es instantáneo, y evita una consulta con ventanas que nadie podría leer.
+  const aperturas = mesesHasta(`${mes}-01`, MESES_TABLERO).map(m => addDays(`${m}-01`, -1))
+  const [criterio, cierresDe, posiciones, cierresApertura] = await Promise.all([
     cargarCriterio(supabase),
     cargarCierresPorMes(supabase, desde, hasta),
+    cargarPosiciones(supabase, aperturas),
+    cargarCierresPorMes(supabase, addDays(desde, -7), hasta),
   ])
+
   const supuestosDelMes = (finDeMes: string) => supuestosDe(criterio, cierresDe(finDeMes))
 
+  /** La tenencia con la que abre el mes que termina en `finDeMes`. */
+  const tenenciaDelMes = (finDeMes: string) => {
+    const apertura = addDays(`${finDeMes.slice(0, 7)}-01`, -1)
+    const pos = posiciones[apertura]
+    const out = {} as Record<ParKey, { pos0: number; cot0: number }>
+    if (!pos) return out
+    const cierres = cierresApertura(apertura)
+    for (const par of PARES) {
+      const c0 = cierres[par]?.valor
+      if (c0 == null) continue
+      out[par] = { pos0: pos[par].caja + pos[par].cc, cot0: c0 }
+    }
+    return out
+  }
+
   const OP = { cc: true, gastos: true, transferencias: true }
-  const serie = serieMensual(dias, `${mes}-01`, OP, MESES_TABLERO, undefined, supuestosDelMes)
+  const serie = serieMensual(
+    dias, `${mes}-01`, OP, MESES_TABLERO, undefined, supuestosDelMes, tenenciaDelMes)
 
   // DOS series, de la misma carga. El gráfico muestra los meses ENTEROS, que es la
   // historia real. La comparación, en cambio, se hace contra el MISMO TRAMO de los meses
@@ -97,7 +126,8 @@ export default async function TableroPage({
   const tramo = tramoDeComparacion(mes, hoy)
   const serieCmp = tramo == null
     ? serie
-    : serieMensual(dias, `${mes}-01`, OP, MESES_TABLERO, tramo, supuestosDelMes)
+    : serieMensual(
+      dias, `${mes}-01`, OP, MESES_TABLERO, tramo, supuestosDelMes, tenenciaDelMes)
   const comparacion = compararUltimo(serieCmp, tramo)
 
   return (
