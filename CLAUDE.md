@@ -40,6 +40,18 @@ Documentación clave: `docs/SINCRONIZACION.md` (sync Sheet→DB), `docs/MOTOR-CA
   `git pull` y, si toca código de la app, reiniciar `npm run dev`. Ya pasó dos veces que
   probó una versión vieja y el síntoma parecía un error de código.
   Corolario: lo que se escriba para que él ejecute tiene que andar en **Windows**.
+- **`npm run verificar` antes de cada push** (pedido del 11/12/2026, por errores no
+  forzados que costaron ida y vuelta). Corre los tipos, el validador de invariantes y los
+  veintitantos validadores en 30 segundos. Con `-- todo` suma el build. **No se pushea
+  nada que el usuario vaya a probar sin que esto esté en verde.**
+  Hay tres clases de error y esto cubre una sola:
+  - **De código** (una clave foránea en el orden equivocado, una ruta que no anda en
+    Windows): los atrapa `verificar`.
+  - **De estructura** (el mismo control en dos pantallas, un endpoint sin chequeo de
+    sesión): los atrapa `validar-invariantes.mts`. Cada regla de ese archivo corresponde a
+    un error que ya pasó; no se agregan reglas por las dudas.
+  - **De olvido** (se acordó hacer tres cosas y se hicieron dos): no los atrapa ninguna
+    máquina. Antes de decir que algo está listo, releer lo que se acordó.
 - **Una cosa por vez** (mismo pedido): definir bien un tema antes de pasar al
   siguiente, y no empezar a programar sobre algo que todavía no está definido.
   Encontrar un problema nuevo mientras se construye es señal de que faltaba definición,

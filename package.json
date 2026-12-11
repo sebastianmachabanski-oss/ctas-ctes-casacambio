@@ -7,7 +7,8 @@
     "base": "node scripts/elegir-base.mjs",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "verificar": "npx tsx scripts/verificar.mts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.1",

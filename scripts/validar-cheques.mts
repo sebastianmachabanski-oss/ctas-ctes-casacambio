@@ -60,16 +60,24 @@ assert(puedeIr('depositado', 'rechazado'), 'un depositado puede rebotar')
 assert(puedeIr('rechazado', 'depositado'), 'un rechazado se puede volver a depositar')
 assert(puedeIr('rechazado', 'devuelto'), 'un rechazado se le puede devolver al cliente')
 
-assert(!puedeIr('en_cartera', 'acreditado'), 'NO se acredita sin pasar por depositado')
+// Desde el 27/11/2026 SÍ se acredita sin depositar: es el cobro por ventanilla, el
+// cheque que se lleva al banco el día de pago y se cobra en efectivo.
+assert(puedeIr('en_cartera', 'acreditado'), 'se cobra por ventanilla, sin depositar')
 assert(!puedeIr('en_cartera', 'rechazado'), 'NO rebota un cheque que nunca se depositó')
-assert(!puedeIr('acreditado', 'depositado'), 'NO se deposita algo ya acreditado')
+// Y desde acreditado se vuelve: es el DESHACER del cobro, al estado del que vino.
+assert(puedeIr('acreditado', 'depositado'), 'se deshace un cobro que vino de un depósito')
+assert(puedeIr('acreditado', 'en_cartera'), 'o uno que se cobró por ventanilla')
 assert(!puedeIr('devuelto', 'depositado'), 'NO se deposita algo ya devuelto')
 assert(!puedeIr('endosado', 'depositado'), 'NO se deposita algo endosado a un tercero')
+assert(puedeIr('endosado', 'rechazado'), 'pero un endosado puede rebotar: el endosante responde')
+assert(puedeIr('vendido', 'rechazado'), 'y un vendido también')
 assert(!puedeIr('en_cartera', 'en_cartera'), 'un estado no es transición a sí mismo')
 
-for (const e of ['acreditado', 'endosado', 'devuelto'] as Estado[])
-  assert(esTerminal(e), `${e} es terminal`)
-for (const e of ['en_cartera', 'depositado', 'rechazado'] as Estado[])
+// DEVUELTO es el único terminal. Acreditado se deshace, y un cheque endosado o vendido
+// puede rebotar igual: sale de la cartera pero el endosante sigue respondiendo.
+assert(esTerminal('devuelto'), 'devuelto es terminal: de ahí no vuelve')
+for (const e of ['en_cartera', 'depositado', 'rechazado', 'acreditado', 'endosado',
+  'vendido', 'incobrable'] as Estado[])
   assert(!esTerminal(e), `${e} NO es terminal`)
 
 // Ningún destino inventado: toda transición apunta a un estado que existe.

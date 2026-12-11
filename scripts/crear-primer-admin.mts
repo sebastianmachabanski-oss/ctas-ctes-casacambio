@@ -26,6 +26,7 @@
  * imprime una sola vez. Igual queda marcada para cambio obligatorio en el primer ingreso.
  */
 import { createClient } from '@supabase/supabase-js'
+import { credenciales } from './env-local'
 import { randomBytes } from 'node:crypto'
 
 /**
@@ -34,20 +35,24 @@ import { randomBytes } from 'node:crypto'
  * el portón de Supabase contesta "Invalid path specified in request URL", que no se parece
  * en nada a la causa y manda a buscar el problema al lado equivocado.
  */
-const URL = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL)?.trim().replace(/\/+$/, '')
-const KEY = process.env.SERVICE_ROLE_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY
-const [email, nombre] = process.argv.slice(2)
+const [email, nombre] = process.argv.slice(2).filter(a => !a.startsWith('--'))
+const CONFIRMADO = process.argv.includes('--confirmo')
 
 function salir(msg: string): never {
   console.error(`❌ ${msg}`)
   process.exit(1)
 }
 
-if (!URL || !KEY) salir(
-  'Faltan las credenciales. Se esperan SUPABASE_URL y SERVICE_ROLE_KEY en el entorno.\n'
-  + '   Las dos salen de Supabase → Project Settings → API.\n'
-  + '   OJO: la service_role key da acceso TOTAL salteando RLS. No la pegues en un chat\n'
-  + '   ni la dejes en un archivo versionado.')
+// Credenciales del `.env.local` —el que deja `npm run base`— o del ambiente; ver
+// scripts/env-local.ts. Antes se leían a mano de dos variables, y por eso este script
+// era el único que no podía decir a qué proyecto estaba por escribir.
+const cred = credenciales()
+if ('problema' in cred) salir(cred.problema)
+
+if (!CONFIRMADO) salir(
+  'Falta la bandera --confirmo\n'
+  + '   Este script CREA un superadmin en la base seleccionada, que es la cuenta con\n'
+  + '   acceso total. Correlo a propósito.')
 
 if (!email || !nombre) salir(
   'Uso: npx tsx scripts/crear-primer-admin.mts <email> "<nombre y apellido>"')
@@ -64,7 +69,13 @@ function claveAlAzar(): string {
   return `${cuerpo}7!`
 }
 
-const admin = createClient(URL, KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+// La referencia del proyecto no es secreta y es la última oportunidad de frenar si el
+// `.env.local` quedó apuntando a otra base.
+console.log(`\n🎯 proyecto ${cred.proyecto}\n`)
+
+const admin = createClient(cred.url, cred.key, {
+  auth: { persistSession: false, autoRefreshToken: false },
+})
 
 // ── 1. ¿La base ya tiene dueño? ─────────────────────────────────────────────
 // Si ya hay staff, este script no corresponde: crear otro superadmin por fuera de la

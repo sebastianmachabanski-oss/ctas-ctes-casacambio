@@ -27,10 +27,10 @@
  * entera esté poblada de nombres inventados, no.
  */
 import { createClient } from '@supabase/supabase-js'
+import { credenciales } from './env-local'
 import { CUENTAS, pareceBaseDeDemo } from './elenco-demo'
 
-const URL = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL)?.trim().replace(/\/+$/, '')
-const KEY = (process.env.SERVICE_ROLE_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY)?.trim()
+
 const CONFIRMADO = process.argv.includes('--confirmo-que-es-una-base-de-demo')
 
 /** La cuenta que va a ver el cliente. Se puede cambiar por otra del elenco. */
@@ -41,14 +41,20 @@ const CLAVE = process.env.DEMO_CLIENTE_CLAVE?.trim() || 'Demo1234!'
 
 function salir(msg: string): never { console.error(`❌ ${msg}`); process.exit(1) }
 
-if (!URL || !KEY) salir('Faltan SUPABASE_URL y SERVICE_ROLE_KEY en el entorno.')
+// Credenciales del `.env.local` —el que deja `npm run base`— o del ambiente; ver
+// scripts/env-local.ts. Antes se leían a mano de dos variables de entorno, y por eso
+// había que exportarlas en cada ventana para correr esto.
+const cred = credenciales()
+if ('problema' in cred) salir(cred.problema)
 if (!CONFIRMADO) salir(
   'Falta la bandera --confirmo-que-es-una-base-de-demo\n'
   + '   Este script crea un usuario que puede entrar al sistema. Escribila entera.')
 if (!CUENTAS.map(c => c.toUpperCase()).includes(CUENTA)) salir(
   `"${CUENTA}" no es una cuenta del elenco ficticio.\n   Son: ${CUENTAS.join(', ')}`)
 
-const db = createClient(URL, KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+const db = createClient(cred.url, cred.key, {
+  auth: { persistSession: false, autoRefreshToken: false },
+})
 
 /**
  * Se anuncia a qué base se va a escribir, y se da tiempo a cortar.
@@ -62,9 +68,8 @@ const db = createClient(URL, KEY, { auth: { persistSession: false, autoRefreshTo
  * destino y se espera: cinco segundos alcanzan para leer el nombre del proyecto y apretar
  * Ctrl+C si no era ese. Se saltea con --sin-espera para correrlo desatendido.
  */
-async function avisarDestino(url: string) {
-  const host = new URL(url).host
-  console.log(`\n⚠️  Se va a ESCRIBIR en: ${host}`)
+async function avisarDestino() {
+  console.log(`\n⚠️  Se va a ESCRIBIR en el proyecto: ${cred.proyecto}`)
   console.log('   Si no es la base de DEMOSTRACIÓN, cortá ahora con Ctrl+C.')
   if (process.argv.includes('--sin-espera')) return
   for (let i = 5; i > 0; i--) {
@@ -74,7 +79,7 @@ async function avisarDestino(url: string) {
   process.stdout.write('\r                        \r')
 }
 
-await avisarDestino(URL!)
+await avisarDestino()
 
 
 // ── Guarda: ¿esta base es la de demostración? ───────────────────────────────
