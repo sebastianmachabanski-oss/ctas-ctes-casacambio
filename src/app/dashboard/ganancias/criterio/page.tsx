@@ -4,7 +4,7 @@ import { veGanancias } from '@/lib/roles'
 import { hoyArgentina } from '@/lib/periodos'
 import { cargarCriterio, cargarCierres } from '@/lib/ganancias-datos'
 import CriterioView from '@/components/ganancias/CriterioView'
-import NavGanancias from '@/components/ganancias/NavGanancias'
+import Link from 'next/link'
 
 /**
  * Dónde la casa elige cómo valuar su stock (11/12/2026).
@@ -54,7 +54,9 @@ export default async function CriterioPage() {
 
   return (
     <CriterioView
-      nav={<NavGanancias actual="moneda" />}
+      nav={
+        <Link href="/dashboard/ganancias" className="chip">← Volver a Ganancias</Link>
+      }
       inicial={criterio}
       cierres={cierres}
     />

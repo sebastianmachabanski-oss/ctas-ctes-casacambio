@@ -18,7 +18,8 @@ const TITLES: [string, string][] = [
   ['/dashboard/calle', 'Dinero en calle'],
   ['/dashboard/deudores', 'Posición Ctas Ctes'],
   // Más específicas primero: el match es por prefijo y gana la primera que coincida.
-  ['/dashboard/ganancias/composicion', 'De dónde sale la ganancia'],
+  ['/dashboard/ganancias/composicion', 'Origen del resultado'],
+  ['/dashboard/ganancias/criterio', 'Criterio de valuación'],
   ['/dashboard/ganancias/tablero', 'Tablero de Ganancias'],
   ['/dashboard/ganancias', 'Ganancias'],
   // El listado se mudó a Inicio (10/9/2026) y esta ruta solo sirve a la pantalla de

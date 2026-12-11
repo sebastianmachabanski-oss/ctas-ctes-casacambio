@@ -121,10 +121,10 @@ export default function ComposicionView({
         </div>
       </div>
 
-      {/* De dónde sale */}
+      {/* Origen del resultado */}
       <div className="card">
         <div className="card-h">
-          <span className="card-t">De dónde sale</span>
+          <span className="card-t">Origen del resultado</span>
           <span style={{ fontSize: 12, color: 'var(--muted)' }}>
             Cada moneda aporta su parte; los gastos y las transferencias se cuentan una sola vez
           </span>
