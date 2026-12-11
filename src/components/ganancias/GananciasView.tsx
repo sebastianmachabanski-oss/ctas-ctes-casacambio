@@ -343,7 +343,13 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
           {sinDatos ? (
             <div style={{ padding: '9px 0', fontSize: 13.5, color: 'var(--muted)' }}>Sin datos para este par en el período.</div>
           ) : ([
-            [`Vendiste a <b>$ ${fmt3.format(r.t2)}</b> promedio y compraste a <b>$ ${fmt3.format(r.t1)}</b> → diferencia`, `$ ${fmt3.format(r.spread)}`, r.spread >= 0 ? 'pos' : 'neg'],
+            // El spread entre la compra y la venta promedio solo se muestra cuando ES
+            // el cálculo. Con tenencia, cada operación se mide contra el precio de
+            // cierre y este renglón queda mostrando "compraste a 0,000 → diferencia 0"
+            // en cualquier período donde se vendió sin comprar, que no dice nada.
+            ...(r.conTenencia ? [] : [
+              [`Vendiste a <b>$ ${fmt3.format(r.t2)}</b> promedio y compraste a <b>$ ${fmt3.format(r.t1)}</b> → diferencia`, `$ ${fmt3.format(r.spread)}`, r.spread >= 0 ? 'pos' : 'neg'],
+            ]),
             // CON TENENCIA el reparto es otro, porque se está midiendo otra cosa: lo
             // comprado y lo vendido se miden cada uno contra el precio de cierre, y lo
             // que ya se tenía aporta por cuánto se movió el precio. Sin tenencia, el
