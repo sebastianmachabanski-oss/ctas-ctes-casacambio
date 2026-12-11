@@ -146,3 +146,20 @@ export function paraGuardar(c: CriterioCasa): Record<string, CriterioMoneda> {
   }
   return out
 }
+
+/**
+ * El criterio en una línea, para mostrarlo sin tener que abrir la pantalla.
+ *
+ * Cuando todas las monedas comparten criterio —lo normal— dice ese. Cuando no, lo dice:
+ * es un estado válido pero inusual, y resumirlo en uno de los dos escondería el otro.
+ */
+export function resumenCriterio(c: CriterioCasa): string {
+  const configurables = PARES.filter(p => p !== 'chq')
+  const primero = c[configurables[0]]
+  const uniforme = configurables.every(par =>
+    c[par].resid === primero.resid
+    && Math.abs(c[par].margen - primero.margen) < 1e-9)
+  if (!uniforme) return 'criterios distintos según la moneda'
+  if (primero.resid === 'fijo') return `${NOMBRE_RESID.fijo.toLowerCase()} de ${primero.margen.toFixed(3)}`
+  return NOMBRE_RESID[primero.resid].toLowerCase()
+}

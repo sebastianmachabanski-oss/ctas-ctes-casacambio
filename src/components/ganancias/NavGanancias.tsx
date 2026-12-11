@@ -10,11 +10,10 @@ import Link from 'next/link'
  *   Origen      de qué está hecho el resultado de este período, todas las monedas
  *   Tablero     cómo viene — trece meses y la comparación
  *
- * El CRITERIO de valuación va aparte, a la derecha y separado: no es una cuarta vista
- * del resultado sino la decisión de cómo se calcula, y afecta a las tres por igual. Al
- * costado y con el engranaje se ve que es de otra clase, pero se alcanza desde
- * cualquiera — antes solo estaba dentro del panel de la primera, y al pasar a otra
- * pantalla no había forma de llegar.
+ * El CRITERIO de valuación no está acá: vive dentro de ⚙ Configuración, que desde el
+ * 11/12/2026 existe en las tres. Estuvo un rato como botón suelto al costado porque el
+ * panel era solo de la primera pantalla; la respuesta era llevar el panel a las tres, no
+ * sacar el criterio de adentro.
  *
  * Es un componente de servidor a propósito: recibe el query armado en vez de leerlo con
  * `useSearchParams`, que obligaría a envolverlo en Suspense en cada pantalla.
@@ -43,14 +42,6 @@ export default function NavGanancias({ actual, qs = '' }: {
           <Link key={id} href={qs ? `${href}?${qs}` : href} className="chip">{label}</Link>
         )
       ))}
-      <span aria-hidden="true" style={{
-        width: 1, alignSelf: 'stretch', minHeight: 20,
-        background: 'var(--ring)', margin: '0 4px',
-      }} />
-      <Link href="/dashboard/ganancias/criterio" className="chip"
-        style={{ color: 'var(--ink-2)' }}>
-        ⚙ Criterio de valuación
-      </Link>
     </nav>
   )
 }

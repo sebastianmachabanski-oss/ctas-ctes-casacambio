@@ -1,5 +1,7 @@
 'use client'
 import { Fragment, useMemo, useState } from 'react'
+import DrawerConfig, { BotonConfig } from './DrawerConfig'
+import type { CriterioCasa } from '@/lib/ganancias-criterio'
 import Link from 'next/link'
 import { SIMBOLO } from '@/lib/ganancias-composicion'
 import type { Comparacion, MesSerie } from '@/lib/ganancias-series'
@@ -48,8 +50,10 @@ const partesDe = (m: MesSerie) => ({
   gastos: m.c.gastos,
 })
 
-export default function TableroView({ serie, comparacion, mesCursor, mesAnterior, mesSiguiente, haySiguiente, nav, notaCriterio }: {
+export default function TableroView({ serie, comparacion, mesCursor, mesAnterior, mesSiguiente, haySiguiente, nav, notaCriterio, criterio }: {
   serie: MesSerie[]
+  /** El criterio vigente, para el panel de configuración. */
+  criterio: CriterioCasa
   /**
    * Con qué criterio se valuó el stock, cuando NO es el estándar (11/12/2026). Se dice
    * porque la línea de tenencia del gráfico depende enteramente de esa decisión, y antes
@@ -129,8 +133,15 @@ export default function TableroView({ serie, comparacion, mesCursor, mesAnterior
             ? <Link href={`/dashboard/ganancias/tablero?mes=${mesSiguiente}`} className="chip" aria-label="Mes siguiente">›</Link>
             : <span className="chip" style={{ opacity: 0.4 }} aria-hidden="true">›</span>}
         </div>
-        {nav}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          {nav}
+          <BotonConfig />
+        </div>
       </div>
+
+      {/* El tablero no tiene ajustes propios: su panel es solo el criterio, y existe
+          para que el botón esté en las tres pantallas y siempre abra lo mismo. */}
+      <DrawerConfig criterio={criterio} />
 
       {notaCriterio && (
         <div style={{ fontSize: 12, color: 'var(--muted)' }}>

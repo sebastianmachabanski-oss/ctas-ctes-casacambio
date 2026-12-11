@@ -7,6 +7,7 @@ import {
 } from '@/lib/ganancias-composicion'
 import { type Cierre } from '@/lib/cotizaciones/cierre'
 import { type CriterioCasa } from '@/lib/ganancias-criterio'
+import DrawerConfig, { BotonConfig } from './DrawerConfig'
 import type { Tenencia } from '@/lib/ganancias-datos'
 
 // "COMPRA" -> "Compra" en los chips de operación.
@@ -105,11 +106,7 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
   const esDefault = cfg.ops.size === 3 && cfg.par === 'usd' && cfg.cc
     && cfg.gastos && cfg.transferencias
 
-  useEffect(() => {
-    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') document.body.classList.remove('cfg-open') }
-    window.addEventListener('keydown', onEsc)
-    return () => { window.removeEventListener('keydown', onEsc); document.body.classList.remove('cfg-open') }
-  }, [])
+
 
   const cotPar = useMemo(() => cotizacionPar(dias, cfg.par), [dias, cfg.par])
 
@@ -155,7 +152,7 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
         />
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {nav}
-          <button className="chip" onClick={() => document.body.classList.add('cfg-open')}>⚙ Configuración</button>
+          <BotonConfig />
         </div>
       </div>
 
@@ -297,7 +294,7 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
             <p style={{ margin: '0 0 8px' }}>
               <b>Es el único número de acá que no tiene una operación detrás</b> — los demás salen de
               cosas que pasaron; este, de un supuesto sobre algo que todavía no pasó. Por eso se elige
-              en ⚙ Criterio de valuación. Con <b>margen fijo</b> se asume que cada unidad va a dejar ese margen
+              en ⚙ Configuración. Con <b>margen fijo</b> se asume que cada unidad va a dejar ese margen
               cuando se venda: es prudente y pesa poco. Con <b>cotización de cierre</b> se valúa lo que
               quedó contra esa cotización, así que el resultado pasa a incluir cuánto vale hoy más —o
               menos— de lo que costó: eso ya no es ganancia por operar sino <b>por tener</b>, y se
@@ -380,18 +377,13 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
 
       <div className="banner banner-info">
         🔒 Módulo con permiso individual — solo lo ven los usuarios con acceso a Ganancias.
-        El par de monedas, los gastos y las transferencias se ajustan en ⚙ Configuración; la
-        valuación del stock, en ⚙ Criterio de valuación.
+        Todo lo del cálculo —el par de monedas, los gastos, las transferencias y el
+        criterio con el que se valúa el stock— se ajusta en ⚙ Configuración.
       </div>
 
-      {/* Drawer de configuración */}
-      <div className="cfg-scrim" onClick={() => document.body.classList.remove('cfg-open')} />
-      <aside className="cfg-drawer" role="dialog" aria-modal="true" aria-label="Configuración del cálculo">
-        <div className="cfg-head">
-          <b>Configuración del cálculo</b>
-          <button className="xbtn" onClick={() => document.body.classList.remove('cfg-open')} aria-label="Cerrar">✕</button>
-        </div>
-        <div className="cfg-scroll">
+      {/* El panel es el MISMO de las otras dos pantallas: ver DrawerConfig. Acá adentro
+          van solo los ajustes propios de esta vista; el criterio lo pone el panel. */}
+      <DrawerConfig criterio={criterio}>
           <div className="card param">
             <p className="param-name">Operaciones incluidas</p>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -456,8 +448,7 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
             </div>
           </div>
 
-        </div>
-      </aside>
+      </DrawerConfig>
     </div>
 
     </>

@@ -139,6 +139,7 @@ export default async function TableroPage({
       mesAnterior={mesVecino(mes, -1)}
       mesSiguiente={mesVecino(mes, 1)}
       haySiguiente={mes < mesHoy}
+      criterio={criterio}
       notaCriterio={esElPorDefecto(criterio) ? null : PARES
         .filter(par => par !== 'chq')
         .map(par => `${NOMBRE_PAR[par]}: ${describirCriterio(criterio, par)}`)
