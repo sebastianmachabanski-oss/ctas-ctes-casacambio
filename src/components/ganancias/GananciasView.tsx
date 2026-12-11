@@ -233,19 +233,6 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
         </div>
       )}
 
-      {/* EL CIERRE DEL PERÍODO ES UN PRECIO DE VENTA (11/12/2026).
-          Pasa en los períodos que solo cubre la serie histórica: publica un valor único
-          declarado como venta. Sin decirlo, la pantalla afirmaría estar valuando al
-          comprador —el criterio acordado— cuando no es así. */}
-      {cfg.resid === 'mtm' && cierres[cfg.par]?.esVenta && (
-        <div className="card" style={{ padding: '12px 16px', fontSize: 13, lineHeight: 1.5, borderLeft: '3px solid var(--warn-ink)' }}>
-          ⚠️ El cierre de este período es un <b>precio de venta</b>, no de compra: para esa
-          fecha solo hay cotización de la serie histórica, que publica un valor único.
-          {' '}El criterio de la casa es valuar al comprador, así que la tenencia queda
-          valuada algo por encima de lo que se realizaría.
-        </div>
-      )}
-
       {!esDefault && (
         <div style={{ display: 'inline-block', fontSize: 12.5, fontWeight: 600, background: 'var(--warn-bg)', color: 'var(--warn-ink)', padding: '5px 11px', borderRadius: 8 }}>
           Cálculo con configuración modificada

@@ -14,18 +14,15 @@
  * monitorargy publica la serie diaria desde 2011. Con eso cada mes viejo se valúa a su
  * propia cotización y el tablero pasa a ser legible.
  *
- * ── EL MATIZ, QUE IMPORTA (11/12/2026) ─────────────────────────────────────
- * El criterio acordado con el cliente es el blue COMPRADOR: es a lo que podría realizar
- * el stock. Pero la serie histórica publica un valor único y declara que es la VENTA.
+ * ── POR QUÉ LA VENTA (11/12/2026) ─────────────────────────────────────────
+ * La serie publica un valor único y declara que es la venta, así que va en la columna
+ * `venta` y nunca en `compra`.
  *
- * Para los meses viejos la alternativa no es "comprador o vendedor": es "vendedor o un
- * precio inventado". Así que se carga la venta en la columna `venta` —nunca en `compra`,
- * que sería mentir sobre el dato— y `cierreDeMercado` la usa SOLO en los días que no
- * tienen ninguna compra, marcando el resultado con `esVenta` para que la pantalla diga
- * "Blue vendedor" en vez de "Blue comprador".
- *
- * Consecuencia práctica: desde el 19/11/2026 manda el comprador de dolarhoy y dolarapi,
- * y hacia atrás se ve el vendedor. El escalón está a la vista y es a propósito.
+ * Y la venta es, además, lo que usa el cálculo. La valuación mide
+ * `tenencia × (cierre − apertura)`: si un extremo sale de la venta y el otro de la
+ * compra, la resta mide el spread entre puntas en vez del movimiento del mercado, y
+ * aparece una pérdida que nunca ocurrió. La venta la publican todas las fuentes y toda
+ * la historia, así que es la única vara que no tiene escalones.
  *
  * ── SEGURIDAD ──────────────────────────────────────────────────────────────
  * Escribe en la base que esté seleccionada. Por eso exige `--confirmo`, muestra el

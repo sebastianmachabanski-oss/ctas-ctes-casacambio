@@ -41,11 +41,11 @@ console.log('\n── El día argentino ─────────────�
   assert(diaArgentino('cualquier cosa') === '', 'una fecha ilegible no inventa un día')
 }
 
-console.log('\n── Se toma el COMPRADOR, no el vendedor ───────────────────')
+console.log('\n── Se toma la VENTA ───────────────────────────────────────')
 {
   const filas = [lectura('dolarhoy', 'blue', '2026-11-30', '18:00', 1400, 1450)]
   const c = cierreDeMercado(filas, 'usd', '2026-11-30')!
-  assert(casi(c.valor, 1400), 'se usa la compra y no la venta', `dio ${c.valor}`)
+  assert(casi(c.valor, 1450), 'se usa la venta y no la compra', `dio ${c.valor}`)
 }
 
 console.log('\n── Se promedian las fuentes del día ───────────────────────')
@@ -55,7 +55,7 @@ console.log('\n── Se promedian las fuentes del día ────────
     lectura('dolarapi', 'blue', '2026-11-30', '18:05', 1410, 1460),
   ]
   const c = cierreDeMercado(filas, 'usd', '2026-11-30')!
-  assert(casi(c.valor, 1405), 'el valor es el promedio de las dos compras', `dio ${c.valor}`)
+  assert(casi(c.valor, 1455), 'el valor es el promedio de las dos ventas', `dio ${c.valor}`)
   assert(c.fuentes.join(',') === 'dolarapi,dolarhoy', 'se informan las dos fuentes')
   assert(c.aviso === null, 'con dos fuentes parejas no hay nada que avisar', String(c.aviso))
   assert(textoDeCierre(c).includes('promedio de'), 'el texto dice que es un promedio')
@@ -71,7 +71,7 @@ console.log('\n── De cada fuente, la ÚLTIMA lectura del día ────�
     lectura('dolarhoy', 'blue', '2026-11-30', '18:00', 1400, 1450),
   ]
   const c = cierreDeMercado(filas, 'usd', '2026-11-30')!
-  assert(casi(c.valor, 1400), 'queda la lectura de las 18, no el promedio del día', `dio ${c.valor}`)
+  assert(casi(c.valor, 1450), 'queda la lectura de las 18, no el promedio del día', `dio ${c.valor}`)
 }
 
 console.log('\n── El último día del PERÍODO, no el de hoy ────────────────')
@@ -83,7 +83,7 @@ console.log('\n── El último día del PERÍODO, no el de hoy ─────
     lectura('dolarhoy', 'blue', '2026-12-10', '18:00', 1800, 1850),
   ]
   const c = cierreDeMercado(filas, 'usd', '2026-11-30')!
-  assert(casi(c.valor, 1400), 'se ignora lo posterior al cierre del período', `dio ${c.valor}`)
+  assert(casi(c.valor, 1450), 'se ignora lo posterior al cierre del período', `dio ${c.valor}`)
   assert(c.fecha === '2026-11-30', 'la fecha informada es la del cierre')
 }
 
@@ -105,18 +105,18 @@ console.log('\n── Pero no retrocede sin límite ─────────�
   assert(cerca !== null, 'dentro de la ventana sí se usa')
 }
 
-console.log('\n── La fuente sin comprador queda afuera ───────────────────')
+console.log('\n── La fuente que solo publica venta cuenta igual ──────────')
 {
-  // monitorargy publica un solo valor y declara que es la venta. Usarlo como compra
-  // inventaría el dato que justamente se dejó de inventar.
+  // monitorargy publica un solo valor, declarado como venta. Como la vara es la venta,
+  // entra al promedio como cualquier otra: ya no hay un dato que no se pueda comparar.
   const filas = [
     lectura('dolarhoy', 'blue', '2026-11-30', '18:00', 1400, 1450),
     lectura('monitorargy', 'blue', '2026-11-30', '10:00', null, 1480),
   ]
   const c = cierreDeMercado(filas, 'usd', '2026-11-30')!
-  assert(casi(c.valor, 1400), 'no entra en el promedio', `dio ${c.valor}`)
-  assert(c.fuentes.length === 1 && c.fuentes[0] === 'dolarhoy', 'ni se informa como fuente')
-  assert(!!c.aviso && c.aviso.includes('Una sola fuente'), 'se avisa que quedó una sola')
+  assert(casi(c.valor, 1465), 'entra al promedio de ventas', `dio ${c.valor}`)
+  assert(c.fuentes.length === 2, 'y se informa como fuente')
+  assert(!(c.aviso ?? '').includes('Una sola fuente'), 'ya no queda una sola fuente')
 }
 
 console.log('\n── Fuentes que no coinciden ───────────────────────────────')
@@ -128,7 +128,7 @@ console.log('\n── Fuentes que no coinciden ───────────
   const c = cierreDeMercado(filas, 'usd', '2026-11-30')!
   assert(c.dispersion > DISPERSION_TOLERABLE, 'la dispersión supera lo tolerable')
   assert(!!c.aviso && c.aviso.includes('se separan'), 'se avisa en vez de elegir callado')
-  assert(casi(c.valor, 1450), 'igual devuelve el promedio: avisar no es bloquear', `dio ${c.valor}`)
+  assert(casi(c.valor, 1500), 'igual devuelve el promedio: avisar no es bloquear', `dio ${c.valor}`)
 }
 
 console.log('\n── Cada par busca SU cotización ───────────────────────────')
@@ -139,10 +139,10 @@ console.log('\n── Cada par busca SU cotización ─────────�
     lectura('dolarhoy', 'brl', '2026-11-30', '18:00', 260, 275),
     lectura('dolarapi', 'usdt', '2026-11-30', '18:00', 1395, 1420),
   ]
-  assert(casi(cierreDeMercado(filas, 'usd', '2026-11-30')!.valor, 1400), 'dólares toma el blue')
-  assert(casi(cierreDeMercado(filas, 'eur', '2026-11-30')!.valor, 1600), 'euros toma el euro')
-  assert(casi(cierreDeMercado(filas, 'brl', '2026-11-30')!.valor, 260), 'reales toma el real')
-  assert(casi(cierreDeMercado(filas, 'usdt', '2026-11-30')!.valor, 1395), 'USDT toma el USDT')
+  assert(casi(cierreDeMercado(filas, 'usd', '2026-11-30')!.valor, 1450), 'dólares toma el blue')
+  assert(casi(cierreDeMercado(filas, 'eur', '2026-11-30')!.valor, 1650), 'euros toma el euro')
+  assert(casi(cierreDeMercado(filas, 'brl', '2026-11-30')!.valor, 275), 'reales toma el real')
+  assert(casi(cierreDeMercado(filas, 'usdt', '2026-11-30')!.valor, 1420), 'USDT toma el USDT')
   assert(cierreDeMercado(filas, 'gbp', '2026-11-30') === null,
     'libras no tiene fuente: devuelve null en vez de un valor de otra moneda')
   assert(CLAVE_DE_PAR.chq === null, 'cheques no se valúa a mercado sino a nominal')
@@ -158,40 +158,46 @@ console.log('\n── Sin datos, no se inventa ───────────
   assert(cierreDeMercado(cero, 'usd', '2026-11-30') === null, 'los ceros no son un dato')
 }
 
-// LA VENTA ES EL RESPALDO, NO LA REGLA (11/12/2026).
+// UNA SOLA VARA, SIEMPRE LA VENTA (11/12/2026).
 //
-// El criterio es el blue comprador, pero los meses viejos solo los cubre la serie
-// histórica de monitorargy, que publica un valor único declarado como venta. Ahí la
-// alternativa no es comprador o vendedor: es vendedor o un precio inventado.
-console.log('\n── La venta solo cuando no hay compra ─────────────────────')
+// La valuación mide `tenencia × (cierre − apertura)`. Si un extremo sale de la venta y
+// el otro de la compra, la resta mide el spread entre puntas y aparece una pérdida que
+// nunca ocurrió: en diciembre de 2026 eso arrastró el mes a treinta millones negativos.
+// La venta la publican todas las fuentes y toda la historia, así que manda siempre.
+console.log('\n── Una sola vara: la venta ───────────────────────────────')
 {
   const soloVenta = [lectura('monitorargy', 'blue', '2026-11-30', '18:00', null, 1450)]
   const c = cierreDeMercado(soloVenta, 'usd', '2026-11-30')!
-  assert(casi(c.valor, 1450), 'sin ninguna compra cae a la venta en vez de no valuar')
-  assert(c.esVenta === true, 'y queda marcado como venta')
-  assert((c.aviso ?? '').includes('VENTA'), 'y el aviso lo dice')
-  assert(textoDeCierre(c).includes('vendedor'), 'el texto de origen dice vendedor, no comprador')
+  assert(casi(c.valor, 1450), 'una fuente que solo publica venta sirve para valuar')
+  assert(!(c.aviso ?? '').includes('VENTA'), 'y no hace falta avisar nada: es la regla')
+  assert(!/comprador|vendedor/.test(textoDeCierre(c)),
+    'el texto de origen no habla de puntas: es la cotización del blue y punto')
 
-  // Con compra disponible, la venta no participa ni del promedio ni del valor.
+  // LO QUE ROMPÍA DICIEMBRE: dos fuentes el mismo día, una con las dos puntas. El cierre
+  // promedia VENTAS entre sí, nunca una venta contra una compra.
   const mixto = [
     lectura('monitorargy', 'blue', '2026-11-30', '18:00', null, 1450),
     lectura('dolarhoy', 'blue', '2026-11-30', '18:00', 1400, 1440),
   ]
   const m = cierreDeMercado(mixto, 'usd', '2026-11-30')!
-  assert(casi(m.valor, 1400), 'con una compra disponible, la venta no entra al promedio')
-  assert(m.esVenta === false, 'y no queda marcado como venta')
-  assert(m.fuentes.length === 1 && m.fuentes[0] === 'dolarhoy',
-    'la fuente que solo publica venta no se lista como fuente del cierre')
+  assert(casi(m.valor, 1445), 'promedia las dos ventas (1.450 y 1.440), no la compra')
+  assert(m.fuentes.length === 2, 'y las dos fuentes cuentan')
 
-  // Un día viejo con venta NO le gana a uno más nuevo con compra, y al revés tampoco:
-  // el día se elige dentro del grupo que manda.
-  const dosDias = [
-    lectura('monitorargy', 'blue', '2026-11-30', '18:00', null, 1480),
-    lectura('dolarhoy', 'blue', '2026-11-28', '18:00', 1400, 1440),
+  // DOS MESES SEGUIDOS CON LA MISMA VARA: es el punto de todo esto. La apertura de
+  // diciembre es el cierre de noviembre, y los dos tienen que salir del mismo lado.
+  const serie = [
+    lectura('monitorargy', 'blue', '2026-11-30', '18:00', null, 1680),
+    lectura('dolarhoy', 'blue', '2026-12-11', '18:00', 1650, 1680),
   ]
-  const d = cierreDeMercado(dosDias, 'usd', '2026-11-30')!
-  assert(casi(d.valor, 1400) && d.fecha === '2026-11-28',
-    'la compra del 28 le gana a la venta del 30: el criterio pesa más que la frescura')
+  const nov = cierreDeMercado(serie, 'usd', '2026-11-30')!
+  const dic = cierreDeMercado(serie, 'usd', '2026-12-11')!
+  assert(casi(dic.valor - nov.valor, 0),
+    'un mes sin movimiento real da variación cero, no el spread entre puntas')
+
+  // Y si una fuente publicara compra sin venta, se usa igual: respaldo, no regla.
+  const soloCompra = [lectura('dolarapi', 'blue', '2026-11-30', '18:00', 1400, null)]
+  assert(casi(cierreDeMercado(soloCompra, 'usd', '2026-11-30')!.valor, 1400),
+    'con compra y sin venta se usa la compra en vez de no valuar')
 }
 
 // EL HISTÓRICO SE GUARDA AL MEDIODÍA ARGENTINO (11/12/2026).
@@ -213,7 +219,7 @@ console.log('\n── El mediodía argentino no corre el día ──────
   // Y sirve para valuar: una serie que solo tiene venta da el cierre del último día.
   const serie = casos.map(f => lectura('monitorargy', 'blue', f, '12:00', null, 1000))
   const c = cierreDeMercado(serie, 'usd', '2024-12-31')!
-  assert(c.fecha === '2024-12-31' && c.esVenta,
+  assert(c.fecha === '2024-12-31',
     'el histórico cargado así se puede valuar: el cierre cae en el día que corresponde')
 }
 
