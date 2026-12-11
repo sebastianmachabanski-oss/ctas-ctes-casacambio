@@ -151,11 +151,70 @@ console.log('\n── Cada par busca SU cotización ─────────�
 console.log('\n── Sin datos, no se inventa ───────────────────────────────')
 {
   assert(cierreDeMercado([], 'usd', '2026-11-30') === null, 'sin lecturas devuelve null')
-  const soloVenta = [lectura('dolarhoy', 'blue', '2026-11-30', '18:00', null, 1450)]
-  assert(cierreDeMercado(soloVenta, 'usd', '2026-11-30') === null,
-    'sin ninguna compra devuelve null, no cae a la venta')
-  const cero = [lectura('dolarhoy', 'blue', '2026-11-30', '18:00', 0, 1450)]
-  assert(cierreDeMercado(cero, 'usd', '2026-11-30') === null, 'una compra en cero no es un dato')
+  const nada = [lectura('dolarhoy', 'blue', '2026-11-30', '18:00', null, null)]
+  assert(cierreDeMercado(nada, 'usd', '2026-11-30') === null,
+    'una lectura sin compra ni venta no es un dato')
+  const cero = [lectura('dolarhoy', 'blue', '2026-11-30', '18:00', 0, 0)]
+  assert(cierreDeMercado(cero, 'usd', '2026-11-30') === null, 'los ceros no son un dato')
+}
+
+// LA VENTA ES EL RESPALDO, NO LA REGLA (11/12/2026).
+//
+// El criterio es el blue comprador, pero los meses viejos solo los cubre la serie
+// histórica de monitorargy, que publica un valor único declarado como venta. Ahí la
+// alternativa no es comprador o vendedor: es vendedor o un precio inventado.
+console.log('\n── La venta solo cuando no hay compra ─────────────────────')
+{
+  const soloVenta = [lectura('monitorargy', 'blue', '2026-11-30', '18:00', null, 1450)]
+  const c = cierreDeMercado(soloVenta, 'usd', '2026-11-30')!
+  assert(casi(c.valor, 1450), 'sin ninguna compra cae a la venta en vez de no valuar')
+  assert(c.esVenta === true, 'y queda marcado como venta')
+  assert((c.aviso ?? '').includes('VENTA'), 'y el aviso lo dice')
+  assert(textoDeCierre(c).includes('vendedor'), 'el texto de origen dice vendedor, no comprador')
+
+  // Con compra disponible, la venta no participa ni del promedio ni del valor.
+  const mixto = [
+    lectura('monitorargy', 'blue', '2026-11-30', '18:00', null, 1450),
+    lectura('dolarhoy', 'blue', '2026-11-30', '18:00', 1400, 1440),
+  ]
+  const m = cierreDeMercado(mixto, 'usd', '2026-11-30')!
+  assert(casi(m.valor, 1400), 'con una compra disponible, la venta no entra al promedio')
+  assert(m.esVenta === false, 'y no queda marcado como venta')
+  assert(m.fuentes.length === 1 && m.fuentes[0] === 'dolarhoy',
+    'la fuente que solo publica venta no se lista como fuente del cierre')
+
+  // Un día viejo con venta NO le gana a uno más nuevo con compra, y al revés tampoco:
+  // el día se elige dentro del grupo que manda.
+  const dosDias = [
+    lectura('monitorargy', 'blue', '2026-11-30', '18:00', null, 1480),
+    lectura('dolarhoy', 'blue', '2026-11-28', '18:00', 1400, 1440),
+  ]
+  const d = cierreDeMercado(dosDias, 'usd', '2026-11-30')!
+  assert(casi(d.valor, 1400) && d.fecha === '2026-11-28',
+    'la compra del 28 le gana a la venta del 30: el criterio pesa más que la frescura')
+}
+
+// EL HISTÓRICO SE GUARDA AL MEDIODÍA ARGENTINO (11/12/2026).
+//
+// La serie histórica da un día sin hora, y `cargar-historico-cotizaciones.mts` lo guarda
+// como las 15:00 UTC. Si ese `tomada_en` se leyera como otro día, cada cotización
+// quedaría corrida y nadie lo notaría: el cierre seguiría dando un número.
+console.log('\n── El mediodía argentino no corre el día ──────────────────')
+{
+  const mediodia = (f: string) => `${f}T15:00:00.000Z`
+  const casos = [
+    '2024-01-01', '2024-02-29', '2024-03-10', '2024-07-01',
+    '2024-10-06', '2024-12-31', '2026-11-19', '2026-12-11',
+  ]
+  const corridos = casos.filter(f => diaArgentino(mediodia(f)) !== f)
+  assert(corridos.length === 0,
+    `las ${casos.length} fechas del histórico se leen el mismo día${corridos.length ? `: fallan ${corridos.join(', ')}` : ''}`)
+
+  // Y sirve para valuar: una serie que solo tiene venta da el cierre del último día.
+  const serie = casos.map(f => lectura('monitorargy', 'blue', f, '12:00', null, 1000))
+  const c = cierreDeMercado(serie, 'usd', '2024-12-31')!
+  assert(c.fecha === '2024-12-31' && c.esVenta,
+    'el histórico cargado así se puede valuar: el cierre cae en el día que corresponde')
 }
 
 console.log('\n── Y rápido, que es parte de que funcione ─────────────────')

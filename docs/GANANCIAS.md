@@ -641,3 +641,34 @@ anterior. Lo que se pierde es la valuación contra la tenencia, no la pantalla.
 
 Lo cuida `scripts/validar-posicion-acumulada.mts`, que comprueba la aditividad y, de
 paso, deja demostrado que el cálculo viejo no la cumplía.
+
+## El histórico de cotizaciones y el precio de venta (11/12/2026)
+
+Se empezó a guardar cotizaciones el 19/11/2026. Para todo lo anterior, Ganancias no
+tenía a qué valuar la tenencia y caía al valor por defecto del código —1.500 para el
+dólar—, así que el tablero de trece meses mostraba barras enormes y erráticas que no eran
+resultados sino la distancia entre 1.500 y la realidad de cada mes.
+
+`scripts/cargar-historico-cotizaciones.mts` trae la serie diaria de monitorargy, que
+publica desde 2011, y la carga en `cotizaciones_mercado`.
+
+**El matiz.** El criterio acordado es el blue **comprador**: es a lo que podría realizar
+el stock. La serie histórica publica un valor único y declara que es la **venta**. Para
+los meses viejos la alternativa no es "comprador o vendedor", es "vendedor o un precio
+inventado".
+
+Entonces:
+
+| | Qué se hace |
+|---|---|
+| La serie se carga | en la columna `venta`, nunca en `compra` |
+| `cierreDeMercado` | usa la venta SOLO en los días sin ninguna compra |
+| El resultado | queda marcado con `esVenta` |
+| La pantalla | dice "Blue vendedor" y avisa que la tenencia queda valuada algo por encima |
+
+Si el mismo día tiene una compra de cualquier fuente, la venta no entra ni al promedio ni
+a la lista de fuentes. Y un día viejo con venta no le gana a uno más nuevo con compra: el
+día del cierre se elige dentro del grupo que manda.
+
+En la práctica, desde el 19/11/2026 manda el comprador de dolarhoy y dolarapi, y hacia
+atrás se ve el vendedor. El escalón está a la vista y es a propósito.

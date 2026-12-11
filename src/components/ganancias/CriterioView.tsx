@@ -43,7 +43,9 @@ const EXPLICACION: Record<Resid, { que: string; requiere: string; efecto: string
       + 'resultado comprende el diferencial de las operaciones más la variación de valor '
       + 'de la posición mantenida.',
     requiere: 'Requiere una cotización de cierre. Se toma el dólar blue comprador, '
-      + 'promediando las fuentes que lo publicaron ese día.',
+      + 'promediando las fuentes que lo publicaron ese día. En los períodos anteriores '
+      + 'a noviembre de 2026, cubiertos solo por la serie histórica, se toma el precio '
+      + 'de venta y la pantalla lo aclara.',
     efecto: 'El resultado incorpora la revalorización de la posición aunque no se haya '
       + 'vendido. Un período sin operaciones puede arrojar resultado, y la suma de los '
       + 'meses coincide con el año.',

@@ -49,6 +49,15 @@ export type Cierre = {
   dispersion: number
   /** Lo que conviene saber antes de usarlo, o `null` si no hay nada que decir. */
   aviso: string | null
+  /**
+   * El valor es un precio de VENTA, no de compra (11/12/2026).
+   *
+   * Pasa en los días que solo cubre la serie histórica: monitorargy publica un valor
+   * único y declara que es la venta. Para los meses viejos es eso o no valuar nada, y
+   * un cierre al vendedor es mejor que un cierre inventado — pero no es el criterio
+   * elegido, así que se marca y la pantalla lo dice.
+   */
+  esVenta: boolean
 }
 
 /**
@@ -125,25 +134,39 @@ export function cierreDeMercado(
   const clave = CLAVE_DE_PAR[par]
   if (!clave) return null
 
-  // Solo las de este par, con comprador, y no posteriores al cierre del período. El
-  // comprador es el criterio: una fuente que publica un valor único sin declarar que es
-  // la compra —monitorargy— queda afuera, porque usar su venta como si fuera compra
-  // inventaría el dato que justamente se quiso dejar de inventar.
+  // EL COMPRADOR MANDA, Y LA VENTA ES EL RESPALDO.
+  //
+  // El criterio elegido es el blue comprador. Pero los meses anteriores a que se
+  // empezara a guardar cotizaciones solo los cubre la serie histórica de monitorargy,
+  // que publica un valor único declarado como venta. Para esos días la alternativa no es
+  // "comprador o vendedor": es "vendedor o nada", y no valuar deja el mes entero a un
+  // precio inventado.
+  //
+  // Así que se separan: si el día tiene alguna compra, se usan solo las compras. Si no
+  // tiene ninguna, se cae a las ventas y el resultado queda marcado con `esVenta`.
   //
   // El día de cada lectura se calcula UNA vez y viaja con ella: antes se resolvía tres
   // veces por fila —al filtrar, al juntar los días y al elegir la última de cada
   // fuente—, y sobre decenas de miles de lecturas eso se nota.
-  const utiles: { f: FilaCierre; dia: string }[] = []
+  const conCompra: { f: FilaCierre; dia: string }[] = []
+  const conVenta: { f: FilaCierre; dia: string }[] = []
   for (const f of filas) {
     if (f.clave !== clave) continue
-    if (typeof f.compra !== 'number' || !isFinite(f.compra) || f.compra <= 0) continue
     const dia = diaArgentino(f.tomada_en)
     if (dia === '' || dia > hasta) continue
-    utiles.push({ f, dia })
+    if (typeof f.compra === 'number' && isFinite(f.compra) && f.compra > 0) {
+      conCompra.push({ f, dia })
+    } else if (typeof f.venta === 'number' && isFinite(f.venta) && f.venta > 0) {
+      conVenta.push({ f, dia })
+    }
   }
-  if (!utiles.length) return null
+  if (!conCompra.length && !conVenta.length) return null
 
-  // El día del cierre: el más reciente con datos, sin pasarse de la ventana.
+  // El día del cierre: el más reciente con datos, sin pasarse de la ventana. Se busca
+  // primero entre los que tienen compra; recién si no hay ninguno se mira la venta, para
+  // que un día viejo con venta no le gane a uno más nuevo con compra.
+  const utiles = conCompra.length ? conCompra : conVenta
+  const esVenta = !conCompra.length
   const dias = Array.from(new Set(utiles.map(u => u.dia))).sort()
   const dia = dias[dias.length - 1]
   const limite = new Date(`${hasta}T12:00:00Z`)
@@ -159,7 +182,8 @@ export function cierreDeMercado(
     if (!previa || f.tomada_en > previa.tomada_en) ultimaPorFuente.set(f.fuente, f)
   }
 
-  const valores = Array.from(ultimaPorFuente.values()).map(f => f.compra as number)
+  const valores = Array.from(ultimaPorFuente.values())
+    .map(f => (esVenta ? f.venta : f.compra) as number)
   if (!valores.length) return null
   const fuentes = Array.from(ultimaPorFuente.keys()).sort()
 
@@ -179,8 +203,11 @@ export function cierreDeMercado(
   if (fuentes.length === 1) {
     avisos.push(`Una sola fuente ese día: ${fuentes[0]}.`)
   }
+  if (esVenta) {
+    avisos.push('Es un precio de VENTA: para ese día no hay cotización de compra.')
+  }
 
-  return { valor, fecha: dia, fuentes, dispersion, aviso: avisos.join(' ') || null }
+  return { valor, fecha: dia, fuentes, dispersion, esVenta, aviso: avisos.join(' ') || null }
 }
 
 /** "2026-11-30" → "30/11". Para los avisos, que se leen de corrido. */
@@ -199,7 +226,7 @@ export function textoDeCierre(c: Cierre): string {
   const cuales = c.fuentes.length === 1
     ? c.fuentes[0]
     : `promedio de ${c.fuentes.join(', ')}`
-  return `Blue comprador al ${fechaCorta(c.fecha)} · ${cuales}`
+  return `Blue ${c.esVenta ? 'vendedor' : 'comprador'} al ${fechaCorta(c.fecha)} · ${cuales}`
 }
 
 export type { Fuente }
