@@ -549,6 +549,21 @@ pantalla exclusiva de superadmin.
 | Qué se guarda | `resid` y `margen` por moneda. El valor de cierre no: sale del mercado |
 | Qué pasa al cambiarlo | Queda en Auditoría con quién, cuándo, y el antes y después de cada moneda |
 
+**Dónde se elige, y qué rige mientras tanto (decidido el 11/12/2026).** El criterio vive
+en ⚙ Configuración de Ganancias, al final y separado: todo lo demás de ese panel se
+prueba y se pierde al cerrar, esto se guarda. Y hay dos "por defecto" que conviene no
+confundir:
+
+| | Qué es |
+|---|---|
+| Lo que la pantalla **recomienda** | **Al costo**, marcado como tal, con el motivo a la vista |
+| Lo que se usa si **nadie configuró nada** | Margen fijo 0,050 — exactamente lo de antes |
+
+El segundo se dejó como estaba a propósito: si el valor por defecto fuera "al costo", el
+día que esto se despliegue el resultado del cliente cambiaría solo, sin que nadie toque
+nada y sin que quede registro de quién lo decidió. Así, desplegar no mueve ningún número
+y el cambio de criterio es un acto deliberado que queda en Auditoría.
+
 **El drawer de Ganancias no desaparece y no persiste.** Sigue sirviendo para lo mismo:
 probar un supuesto sin cambiarle el número a nadie. Lo que cambió es con qué abre — ahora
 con el criterio de la casa, no con un valor escrito en el componente.
