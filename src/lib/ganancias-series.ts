@@ -69,6 +69,18 @@ export const inicioDeVentana = (hasta: string, cuantos = MESES_TABLERO): string 
 export function serieMensual(
   dias: DiaAgg[], hasta: string, op: OpcionesComposicion, cuantos = MESES_TABLERO,
   hastaDiaDelMes?: number,
+  /**
+   * Los supuestos de valuación de CADA mes, dado su último día (11/12/2026).
+   *
+   * Hace falta porque el criterio "a cotización de cierre" valúa contra el precio del
+   * cierre del período, y el cierre de octubre no es el de noviembre. Pasar un supuesto
+   * único para los trece meses valuaría todo el tablero contra el mismo precio, y la
+   * línea de tenencia mostraría un movimiento que nunca existió.
+   *
+   * Sin esta función, cada mes usa `op.supuestos`, que es el comportamiento de siempre y
+   * el correcto cuando el criterio es el margen fijo: ahí el precio no interviene.
+   */
+  supuestosDelMes?: (finDeMes: string) => OpcionesComposicion['supuestos'],
 ): MesSerie[] {
   const porMes = new Map<string, DiaAgg[]>()
   for (const d of dias) {
@@ -85,8 +97,12 @@ export function serieMensual(
   const meses = mesesHasta(hasta, cuantos)
   return meses.map((mes, i) => {
     const delMes = porMes.get(mes) ?? []
-    const c = componer(delMes, op)
     const [a, m] = mes.split('-').map(Number)
+    // El último día del mes: el 0 del mes siguiente, que JavaScript resuelve solo.
+    const finDeMes = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10)
+    const c = componer(delMes, supuestosDelMes
+      ? { ...op, supuestos: supuestosDelMes(finDeMes) }
+      : op)
     // El año solo donde informa: en enero, que marca el corte, y en el primero de la
     // serie. Repetirlo en los trece es ruido que no se lee.
     const conAnio = m === 1 || i === 0

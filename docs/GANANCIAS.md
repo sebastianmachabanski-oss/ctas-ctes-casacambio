@@ -531,7 +531,46 @@ Las cuatro decisiones, tomadas con el cliente:
 Debajo del campo la pantalla dice siempre de dónde salió el número y, si se editó a mano,
 ofrece volver al de mercado.
 
-**Lo que esto NO resuelve todavía** (ver 4.6 y 4.7 del roadmap): el criterio elegido sigue
-sin guardarse —es estado de pantalla, se pierde al recargar—, las pantallas de composición
-y tablero siguen usando el margen fijo por defecto, y lo que se valúa sigue siendo el
-desbalance del período y no la posición acumulada.
+### El criterio es de la casa, y lo leen las tres pantallas (11/12/2026)
+
+Antes el criterio era estado de React en el drawer de Ganancias: se perdía al recargar,
+era por navegador, y las otras dos pantallas ni se enteraban. Se podía elegir "a
+cotización de cierre" en una y ver margen fijo en la siguiente — dos respuestas para el
+mismo mes.
+
+Ahora vive en `app_config`, bajo la clave `ganancias_criterio`, y lo leen desde el
+servidor **Ganancias, De dónde sale y Tablero**. Se elige en **Ganancias → Criterio**,
+pantalla exclusiva de superadmin.
+
+| | |
+|---|---|
+| Dónde se decide | `/dashboard/ganancias/criterio` |
+| Quién puede | Solo superadmin: quien no ve el resultado tampoco decide cómo se calcula |
+| Qué se guarda | `resid` y `margen` por moneda. El valor de cierre no: sale del mercado |
+| Qué pasa al cambiarlo | Queda en Auditoría con quién, cuándo, y el antes y después de cada moneda |
+
+**El drawer de Ganancias no desaparece y no persiste.** Sigue sirviendo para lo mismo:
+probar un supuesto sin cambiarle el número a nadie. Lo que cambió es con qué abre — ahora
+con el criterio de la casa, no con un valor escrito en el componente.
+
+**Tres reglas que el código hace cumplir, estén o no en lo guardado:**
+
+- **Los cheques nunca heredan el criterio de las divisas.** La cartera va a valor nominal
+  y no se puede configurar. Con una cotización de 1.500, un millón en cartera mostraría
+  1.499 millones de ganancia inexistente. `leerCriterio()` lo aplica al final, venga lo
+  que venga de la base.
+- **Lo guardado mal cae al estándar.** Un criterio inexistente, un margen ilegible o un
+  JSON corrupto no dejan la pantalla en blanco: vuelven al valor de siempre. Una pantalla
+  en blanco no se puede ni diagnosticar.
+- **El tablero valúa cada mes con SU cierre.** El de octubre no es el de noviembre, y un
+  precio único para los trece meses dibujaría en la línea de tenencia un movimiento que
+  nunca existió.
+
+Lo cuida `scripts/validar-criterio-valuacion.mts`, que además comprueba lo que motivó
+todo esto: que con el mismo criterio las tres pantallas —que calculan por caminos
+distintos— den el mismo número.
+
+**Lo que esto NO resuelve todavía** (ver 4.6 del roadmap): lo que se valúa sigue siendo
+el desbalance del período y no la posición acumulada. En un mes cualquiera ese desbalance
+es ruido de calendario: medido sobre la base real, los mensuales suman 36,5 veces el
+anual, porque se compensan entre sí.

@@ -4,7 +4,9 @@ import TableroView from '@/components/ganancias/TableroView'
 import NavGanancias from '@/components/ganancias/NavGanancias'
 import { veGanancias } from '@/lib/roles'
 import { hoyArgentina } from '@/lib/periodos'
-import { cargarGanancias } from '@/lib/ganancias-datos'
+import { cargarGanancias, cargarCriterio, cargarCierresPorMes } from '@/lib/ganancias-datos'
+import { supuestosDe, esElPorDefecto, describirCriterio } from '@/lib/ganancias-criterio'
+import { PARES, NOMBRE_PAR } from '@/lib/ganancias-composicion'
 import {
   compararUltimo, inicioDeVentana, serieMensual, tramoDeComparacion, MESES_TABLERO,
 } from '@/lib/ganancias-series'
@@ -71,15 +73,31 @@ export default async function TableroPage({
   const hasta = finDeMes(mes)
   const { dias } = await cargarGanancias(supabase, desde, hasta)
 
+  // EL CRITERIO DE LA CASA, Y UN CIERRE POR MES (11/12/2026).
+  //
+  // Antes este tablero usaba siempre el supuesto por defecto: se podía elegir otro
+  // criterio en Ganancias y ver acá trece meses calculados con el viejo.
+  //
+  // El cierre va por MES y no uno solo para los trece: el de octubre no es el de
+  // noviembre, y valuar todo contra el mismo precio dibujaría en la línea de tenencia un
+  // movimiento que nunca existió. Las lecturas se traen de una sola consulta.
+  const [criterio, cierresDe] = await Promise.all([
+    cargarCriterio(supabase),
+    cargarCierresPorMes(supabase, desde, hasta),
+  ])
+  const supuestosDelMes = (finDeMes: string) => supuestosDe(criterio, cierresDe(finDeMes))
+
   const OP = { cc: true, gastos: true, transferencias: true }
-  const serie = serieMensual(dias, `${mes}-01`, OP, MESES_TABLERO)
+  const serie = serieMensual(dias, `${mes}-01`, OP, MESES_TABLERO, undefined, supuestosDelMes)
 
   // DOS series, de la misma carga. El gráfico muestra los meses ENTEROS, que es la
   // historia real. La comparación, en cambio, se hace contra el MISMO TRAMO de los meses
   // anteriores cuando el mes que se mira todavía no cerró: el día 24 de noviembre contra
   // un octubre completo no dice nada, y la variación que sale de ahí asusta sin motivo.
   const tramo = tramoDeComparacion(mes, hoy)
-  const serieCmp = tramo == null ? serie : serieMensual(dias, `${mes}-01`, OP, MESES_TABLERO, tramo)
+  const serieCmp = tramo == null
+    ? serie
+    : serieMensual(dias, `${mes}-01`, OP, MESES_TABLERO, tramo, supuestosDelMes)
   const comparacion = compararUltimo(serieCmp, tramo)
 
   return (
@@ -91,6 +109,10 @@ export default async function TableroPage({
       mesAnterior={mesVecino(mes, -1)}
       mesSiguiente={mesVecino(mes, 1)}
       haySiguiente={mes < mesHoy}
+      notaCriterio={esElPorDefecto(criterio) ? null : PARES
+        .filter(par => par !== 'chq')
+        .map(par => `${NOMBRE_PAR[par]}: ${describirCriterio(criterio, par)}`)
+        .join(' · ')}
     />
   )
 }

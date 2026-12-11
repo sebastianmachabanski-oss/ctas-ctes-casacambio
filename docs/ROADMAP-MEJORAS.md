@@ -426,10 +426,20 @@ el resultado informado de todos los períodos hacia atrás.
 > del contador. Y la respuesta a la objeción más probable de un cliente con formación
 > contable, que es exactamente de donde salió.
 
-### 4.7. El criterio de valuación, elegible por cliente — **8 a 10 h**
+### 4.7. El criterio de valuación, elegible por cliente — **HECHO el 11/12/2026**
 
 La versión barata de 4.6: en vez de que decidamos nosotros el criterio, el cliente elige
 el suyo. Surgió el 24/11/2026.
+
+> **Hecho el 11/12/2026.** El criterio vive en `app_config` y lo leen las tres pantallas;
+> se elige en Ganancias → Criterio, solo superadmin, y el cambio queda en auditoría. Los
+> cheques quedaron clavados en valor nominal por código, no por configuración. El
+> validador que impide que dos pantallas se contradigan es
+> `scripts/validar-criterio-valuacion.mts`. Detalle en `docs/GANANCIAS.md`.
+>
+> También se hizo lo que 4.6 daba por pendiente: **la cotización de cierre sale del
+> mercado** (blue comprador, promedio de fuentes, último día del período). Queda de 4.6
+> solo lo principal: valuar la posición acumulada en vez del desbalance del período.
 
 **Las dos piezas difíciles ya están hechas, cada una por su lado.** Los tres criterios
 están implementados y se eligen en el drawer de Configuración de Ganancias (`resid`:

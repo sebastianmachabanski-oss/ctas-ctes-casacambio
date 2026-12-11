@@ -11,7 +11,12 @@
  * Duplicada en dos páginas, el próximo arreglo entraría en una sola.
  */
 import { repartirTT, ttVacio } from '@/lib/ganancias-tt'
-import type { DiaAgg, ParAgg, TTAgg } from '@/lib/ganancias-composicion'
+import { PARES as CLAVES_PAR } from '@/lib/ganancias-composicion'
+import type { DiaAgg, ParAgg, TTAgg, ParKey } from '@/lib/ganancias-composicion'
+import { leerCriterio, CLAVE_CRITERIO, type CriterioCasa } from '@/lib/ganancias-criterio'
+import {
+  cierreDeMercado, DIAS_HACIA_ATRAS, type Cierre, type FilaCierre,
+} from '@/lib/cotizaciones/cierre'
 
 const parVacio = (): ParAgg => ({ vC: 0, aC: 0, vV: 0, aV: 0, vCcc: 0, aCcc: 0, vVcc: 0, aVcc: 0 })
 
@@ -148,5 +153,76 @@ export async function cargarGanancias(
     // (ver ganancias-tt.ts); los que se realizaron DENTRO del período se avisan en pantalla
     // para corregir la carga, en vez de dejarlos diluidos adentro del total.
     paresNegativos: paresNegativos.filter((p: { fecha: string }) => p.fecha >= ini).length,
+  }
+}
+
+// ── EL CRITERIO DE VALUACIÓN Y LAS COTIZACIONES DE CIERRE (11/12/2026) ─────
+//
+// Las tres pantallas de Ganancias necesitan lo mismo: cómo valúa la casa, y a qué precio
+// cerró cada moneda. Vive acá, al lado de `cargarGanancias`, por la misma razón que esa
+// función: duplicado en tres páginas, el próximo arreglo entraría en una sola.
+
+/**
+ * El criterio que eligió la casa, de `app_config`.
+ *
+ * Si la clave no está, o está ilegible, devuelve el estándar: una instalación que nunca
+ * configuró nada tiene que ver exactamente los números de antes.
+ */
+export async function cargarCriterio(supabase: any): Promise<CriterioCasa> {
+  const { data } = await supabase
+    .from('app_config').select('value').eq('key', CLAVE_CRITERIO).maybeSingle()
+  return leerCriterio((data as { value: unknown } | null)?.value)
+}
+
+/**
+ * La cotización de cierre de cada moneda al día `fin`.
+ *
+ * Devuelve el mapa completo, con `null` donde no hay de dónde sacarla: las libras, que
+ * ninguna fuente publica, y los cheques, que no se valúan a mercado.
+ */
+export async function cargarCierres(
+  supabase: any, fin: string,
+): Promise<Record<ParKey, Cierre | null>> {
+  // La ventana arranca unos días antes porque un sábado no tiene cotización:
+  // `cierreDeMercado` retrocede hasta encontrar la última y avisa cuando lo hace.
+  const desde = new Date(`${fin}T12:00:00Z`)
+  desde.setUTCDate(desde.getUTCDate() - (DIAS_HACIA_ATRAS + 2))
+  const { data } = await supabase
+    .from('cotizaciones_mercado')
+    .select('fuente,clave,compra,venta,tomada_en')
+    .gte('tomada_en', desde.toISOString())
+    .lte('tomada_en', `${fin}T23:59:59-03:00`)
+    .order('tomada_en', { ascending: true })
+
+  const lecturas = ((data ?? []) as unknown) as FilaCierre[]
+  const out = {} as Record<ParKey, Cierre | null>
+  for (const par of CLAVES_PAR) out[par] = cierreDeMercado(lecturas, par, fin)
+  return out
+}
+
+/**
+ * Lo mismo que `cargarCierres`, pero para VARIOS cierres de una sola consulta.
+ *
+ * Lo usa el tablero, que mira trece meses y necesita el cierre de cada uno: ir trece
+ * veces a la base para traer lo mismo sería tonto. Devuelve una función que, dado el
+ * último día de un mes, da sus supuestos ya armados.
+ */
+export async function cargarCierresPorMes(
+  supabase: any, desdeDia: string, hastaDia: string,
+): Promise<(finDeMes: string) => Record<ParKey, Cierre | null>> {
+  const desde = new Date(`${desdeDia}T12:00:00Z`)
+  desde.setUTCDate(desde.getUTCDate() - (DIAS_HACIA_ATRAS + 2))
+  const { data } = await supabase
+    .from('cotizaciones_mercado')
+    .select('fuente,clave,compra,venta,tomada_en')
+    .gte('tomada_en', desde.toISOString())
+    .lte('tomada_en', `${hastaDia}T23:59:59-03:00`)
+    .order('tomada_en', { ascending: true })
+
+  const lecturas = ((data ?? []) as unknown) as FilaCierre[]
+  return (finDeMes: string) => {
+    const out = {} as Record<ParKey, Cierre | null>
+    for (const par of CLAVES_PAR) out[par] = cierreDeMercado(lecturas, par, finDeMes)
+    return out
   }
 }

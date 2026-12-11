@@ -4,7 +4,8 @@ import ComposicionView from '@/components/ganancias/ComposicionView'
 import NavGanancias from '@/components/ganancias/NavGanancias'
 import { veGanancias } from '@/lib/roles'
 import { esPeriodoValido, hoyArgentina, rangoDe } from '@/lib/periodos'
-import { cargarGanancias } from '@/lib/ganancias-datos'
+import { cargarGanancias, cargarCriterio, cargarCierres } from '@/lib/ganancias-datos'
+import { supuestosDe } from '@/lib/ganancias-criterio'
 
 // De dónde sale la ganancia del período (24/11/2026).
 //
@@ -55,6 +56,15 @@ export default async function ComposicionPage({
 
   const { dias } = await cargarGanancias(supabase, ini, fin)
 
+  // El criterio de valuación de la casa y los cierres del período. Antes esta pantalla
+  // usaba siempre el supuesto por defecto, así que podía contradecir a Ganancias para el
+  // mismo mes. Ver src/lib/ganancias-criterio.ts.
+  const [criterio, cierres] = await Promise.all([
+    cargarCriterio(supabase),
+    cargarCierres(supabase, fin),
+  ])
+  const supuestos = supuestosDe(criterio, cierres)
+
   const qs = new URLSearchParams(
     esRango ? { desde: searchParams.desde!, hasta: searchParams.hasta! } : { p, fecha },
   ).toString()
@@ -68,6 +78,8 @@ export default async function ComposicionPage({
       rDesde={esRango ? searchParams.desde! : ''}
       rHasta={esRango ? searchParams.hasta! : ''}
       hoy={hoy}
+      supuestos={supuestos}
+      criterio={criterio}
     />
   )
 }

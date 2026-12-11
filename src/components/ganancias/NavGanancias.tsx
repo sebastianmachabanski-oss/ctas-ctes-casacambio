@@ -9,17 +9,20 @@ import Link from 'next/link'
  *   Por moneda    cuánto gané — el detalle del cálculo, una moneda por vez
  *   De dónde sale de qué está hecho el resultado de este período, todas las monedas
  *   Tablero       cómo viene — trece meses y la comparación
+ *   Criterio      con qué supuesto se valúa el stock, para las tres
  *
  * Es un componente de servidor a propósito: recibe el query armado en vez de leerlo con
  * `useSearchParams`, que obligaría a envolverlo en Suspense en cada pantalla.
  */
 
-export type VistaGanancias = 'moneda' | 'composicion' | 'tablero'
+export type VistaGanancias = 'moneda' | 'composicion' | 'tablero' | 'criterio'
 
 const VISTAS: [VistaGanancias, string, string][] = [
   ['moneda', '/dashboard/ganancias', 'Por moneda'],
   ['composicion', '/dashboard/ganancias/composicion', 'De dónde sale'],
   ['tablero', '/dashboard/ganancias/tablero', 'Tablero'],
+  // No arrastra el período: el criterio no depende de qué mes se esté mirando.
+  ['criterio', '/dashboard/ganancias/criterio', 'Criterio'],
 ]
 
 export default function NavGanancias({ actual, qs = '' }: {
@@ -33,7 +36,7 @@ export default function NavGanancias({ actual, qs = '' }: {
         id === actual ? (
           <span key={id} className="chip on" aria-current="page">{label}</span>
         ) : (
-          <Link key={id} href={qs ? `${href}?${qs}` : href} className="chip">{label}</Link>
+          <Link key={id} href={qs && id !== 'criterio' ? `${href}?${qs}` : href} className="chip">{label}</Link>
         )
       ))}
     </nav>

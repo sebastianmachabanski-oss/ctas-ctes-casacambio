@@ -48,8 +48,15 @@ const partesDe = (m: MesSerie) => ({
   gastos: m.c.gastos,
 })
 
-export default function TableroView({ serie, comparacion, mesCursor, mesAnterior, mesSiguiente, haySiguiente, nav }: {
+export default function TableroView({ serie, comparacion, mesCursor, mesAnterior, mesSiguiente, haySiguiente, nav, notaCriterio }: {
   serie: MesSerie[]
+  /**
+   * Con qué criterio se valuó el stock, cuando NO es el estándar (11/12/2026). Se dice
+   * porque la línea de tenencia del gráfico depende enteramente de esa decisión, y antes
+   * este tablero usaba siempre el supuesto por defecto aunque en Ganancias se hubiera
+   * elegido otro.
+   */
+  notaCriterio?: string | null
   /**
    * La comparación, calculada en el servidor. Viene aparte de `serie` porque cuando el
    * mes en curso todavía no cerró se calcula sobre los meses RECORTADOS al mismo tramo,
@@ -124,6 +131,12 @@ export default function TableroView({ serie, comparacion, mesCursor, mesAnterior
         </div>
         {nav}
       </div>
+
+      {notaCriterio && (
+        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+          Stock valuado con el criterio de la casa — {notaCriterio}
+        </div>
+      )}
 
       {/* Resultado y comparaciones */}
       <div className="gn-res">

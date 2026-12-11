@@ -6,6 +6,7 @@ import {
   type Cfg, type DiaAgg, type ParAgg, type TTAgg, type ParKey,
 } from '@/lib/ganancias-composicion'
 import { textoDeCierre, type Cierre } from '@/lib/cotizaciones/cierre'
+import { type CriterioCasa } from '@/lib/ganancias-criterio'
 
 // "COMPRA" -> "Compra" en los chips de operación.
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -30,7 +31,7 @@ const monedasConSaldo = (t: TTAgg) =>
     .map(k => [k, t[k]] as const)
     .filter(([, v]) => Math.round(v) !== 0)
 
-export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNegativos, periodo, fecha, rDesde, rHasta, hoy, nav, cierres, finPeriodo }: {
+export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNegativos, periodo, fecha, rDesde, rHasta, hoy, nav, cierres, finPeriodo, criterio }: {
   dias: DiaAgg[]
   /** La navegación entre las tres vistas. Llega armada del servidor: es un Link y no
       puede construirse acá sin leer la URL con un hook que exigiría Suspense. */
@@ -50,6 +51,12 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
   cierres: Record<ParKey, Cierre | null>
   /** El último día del período: es la fecha del cierre, no la de hoy. */
   finPeriodo: string
+  /**
+   * Cómo valúa la casa, según `app_config` (11/12/2026). Es con lo que la pantalla abre
+   * y lo que usan también composición y tablero. El drawer explora sobre esto sin
+   * guardarlo: para cambiar el criterio de la casa está su propia pantalla.
+   */
+  criterio: CriterioCasa
 }) {
   const esRango = !!(rDesde && rHasta)
 
@@ -59,7 +66,8 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
 
   const [cfg, setCfg] = useState<Cfg>({
     ops: new Set(['COMPRA', 'VENTA', 'GASTOS']), par: 'usd', cc: true,
-    resid: 'fijo', margen: 0.05, cierre: cierreDe('usd'), gastos: true, transferencias: true,
+    resid: criterio.usd.resid, margen: criterio.usd.margen, cierre: cierreDe('usd'),
+    gastos: true, transferencias: true,
   })
   const setC = (patch: Partial<Cfg>) => setCfg(c => ({ ...c, ...patch }))
 
@@ -74,8 +82,12 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
     const ops = new Set(c.ops); ops.has(op) ? ops.delete(op) : ops.add(op)
     return { ...c, ops }
   })
-  const esDefault = cfg.ops.size === 3 && cfg.par === 'usd' && cfg.cc && cfg.resid === 'fijo'
-    && Math.abs(cfg.margen - 0.05) < 1e-9 && cfg.gastos && cfg.transferencias
+  // "Estándar" es el criterio DE LA CASA, no un valor escrito acá: si el cliente eligió
+  // valuar a cotización de cierre, ese es su estándar y el sello tiene que decirlo.
+  const esDefault = cfg.ops.size === 3 && cfg.par === 'usd' && cfg.cc
+    && cfg.resid === criterio.usd.resid
+    && Math.abs(cfg.margen - criterio.usd.margen) < 1e-9
+    && cfg.gastos && cfg.transferencias
 
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') document.body.classList.remove('cfg-open') }
@@ -347,7 +359,12 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
                 // Al cambiar de par se reponen sus supuestos de valuación: cada moneda
                 // tiene el suyo y arrastrar el de la anterior daría un número sin sentido.
                 const par = e.target.value as Cfg['par']
-                setC({ par, ...SUPUESTOS_PAR[par], cierre: cierreDe(par) })
+                setC({
+                  par,
+                  resid: criterio[par].resid,
+                  margen: criterio[par].margen,
+                  cierre: cierreDe(par),
+                })
               }}>
               <option value="usd">Dólares ↔ Pesos</option>
               <option value="eur">Euros ↔ Pesos</option>

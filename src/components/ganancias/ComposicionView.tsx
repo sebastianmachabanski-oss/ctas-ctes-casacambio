@@ -1,7 +1,10 @@
 'use client'
 import { useMemo, useState } from 'react'
 import SelectorPeriodo from '@/components/SelectorPeriodo'
-import { componer, SIMBOLO, type DiaAgg } from '@/lib/ganancias-composicion'
+import {
+  componer, SIMBOLO, type DiaAgg, type ParKey, type Supuesto,
+} from '@/lib/ganancias-composicion'
+import { describirCriterio, esElPorDefecto, type CriterioCasa } from '@/lib/ganancias-criterio'
 
 /**
  * De dónde sale la ganancia del período.
@@ -29,12 +32,21 @@ const COLOR: Record<string, string> = {
 }
 
 export default function ComposicionView({
-  dias, periodo, fecha, rDesde, rHasta, hoy, nav,
+  dias, periodo, fecha, rDesde, rHasta, hoy, nav, supuestos, criterio,
 }: {
   dias: DiaAgg[]
   periodo: string; fecha: string; rDesde: string; rHasta: string; hoy: string
   /** La navegación entre las tres vistas, armada en el servidor. */
   nav?: React.ReactNode
+  /**
+   * Cómo valuar el stock de cada moneda, ya resuelto en el servidor con el criterio de
+   * la casa y las cotizaciones de cierre del período (11/12/2026).
+   *
+   * Antes esta pantalla no recibía nada y `componer` caía al supuesto por defecto, así
+   * que podía mostrar un número distinto del de Ganancias para el mismo mes.
+   */
+  supuestos: Record<ParKey, Supuesto>
+  criterio: CriterioCasa
 }) {
   const esRango = !!(rDesde && rHasta)
   const [cc, setCc] = useState(true)
@@ -42,9 +54,15 @@ export default function ComposicionView({
   const [transferencias, setTransferencias] = useState(true)
 
   const c = useMemo(
-    () => componer(dias, { cc, gastos, transferencias }),
-    [dias, cc, gastos, transferencias],
+    () => componer(dias, { cc, gastos, transferencias, supuestos }),
+    [dias, cc, gastos, transferencias, supuestos],
   )
+
+  // QUÉ CRITERIO SE USÓ. Solo cuando no es el estándar: si fuera siempre, se volvería
+  // un cartel que nadie lee, y justo el día que importa pasaría inadvertido.
+  const notaCriterio = esElPorDefecto(criterio)
+    ? null
+    : c.monedas.map(m => `${m.nombre}: ${describirCriterio(criterio, m.par)}`).join(' · ')
 
   const LEAD: Record<string, string> = {
     dia: 'Resultado del día', semana: 'Resultado de la semana',
@@ -109,6 +127,11 @@ export default function ComposicionView({
             Cada moneda aporta su parte; los gastos y las transferencias se cuentan una sola vez
           </span>
         </div>
+        {notaCriterio && (
+          <div style={{ padding: '0 16px 10px', fontSize: 12, color: 'var(--muted)' }}>
+            Stock valuado con el criterio de la casa — {notaCriterio}
+          </div>
+        )}
 
         {/* El cierre va DENTRO de la tabla, en un `tfoot`. Afuera, los importes quedaban
             pegados al borde de la tarjeta y no debajo de la columna "Aporta", que es con
