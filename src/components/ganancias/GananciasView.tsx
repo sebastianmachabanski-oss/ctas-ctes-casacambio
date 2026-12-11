@@ -1,13 +1,12 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
 import SelectorPeriodo from '@/components/SelectorPeriodo'
 import {
   calcPar, cotizacionPar, cotizacionUsd, SUPUESTOS_PAR, NOMBRE_PAR, SIMBOLO as SYM,
   type Cfg, type DiaAgg, type ParAgg, type TTAgg, type ParKey,
 } from '@/lib/ganancias-composicion'
 import { type Cierre } from '@/lib/cotizaciones/cierre'
-import { describirCriterio, type CriterioCasa } from '@/lib/ganancias-criterio'
+import { type CriterioCasa } from '@/lib/ganancias-criterio'
 import type { Tenencia } from '@/lib/ganancias-datos'
 
 // "COMPRA" -> "Compra" en los chips de operación.
@@ -298,7 +297,7 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
             <p style={{ margin: '0 0 8px' }}>
               <b>Es el único número de acá que no tiene una operación detrás</b> — los demás salen de
               cosas que pasaron; este, de un supuesto sobre algo que todavía no pasó. Por eso se elige
-              en el criterio de la casa (⚙ Configuración). Con <b>margen fijo</b> se asume que cada unidad va a dejar ese margen
+              en ⚙ Criterio de valuación. Con <b>margen fijo</b> se asume que cada unidad va a dejar ese margen
               cuando se venda: es prudente y pesa poco. Con <b>cotización de cierre</b> se valúa lo que
               quedó contra esa cotización, así que el resultado pasa a incluir cuánto vale hoy más —o
               menos— de lo que costó: eso ya no es ganancia por operar sino <b>por tener</b>, y se
@@ -376,7 +375,7 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
       <div className="banner banner-info">
         🔒 Módulo con permiso individual — solo lo ven los usuarios con acceso a Ganancias.
         El par de monedas, los gastos y las transferencias se ajustan en ⚙ Configuración; la
-        valuación del stock, en el criterio de la casa.
+        valuación del stock, en ⚙ Criterio de valuación.
       </div>
 
       {/* Drawer de configuración */}
@@ -451,24 +450,6 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
             </div>
           </div>
 
-          {/* EL CRITERIO DE LA CASA, al final y separado del resto (11/12/2026).
-              Todo lo de arriba se prueba y se pierde al cerrar; esto se guarda y le
-              cambia el número a las tres pantallas. Por eso no es un control más acá
-              adentro sino un enlace: el paso de más es lo que marca la diferencia entre
-              probar y decidir. */}
-          <div className="card param" style={{ borderLeft: '3px solid var(--brand)' }}>
-            <p className="param-name">Criterio de valuación de la casa</p>
-            <div className="param-what" style={{ marginBottom: 10 }}>
-              Lo de arriba es para probar: se pierde al recargar y solo lo ves vos. El
-              criterio con el que se valúa el stock en <b>las tres pantallas</b> de
-              Ganancias se decide aparte, se guarda y queda registrado en Auditoría.
-              <br />
-              Hoy rige: <b>{describirCriterio(criterio, cfg.par)}</b> para {NOMBRE_PAR[cfg.par].toLowerCase()}.
-            </div>
-            <Link href="/dashboard/ganancias/criterio" className="chip chip-accion">
-              Cambiar el criterio de la casa
-            </Link>
-          </div>
         </div>
       </aside>
     </div>
