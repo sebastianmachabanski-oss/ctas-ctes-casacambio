@@ -564,9 +564,14 @@ día que esto se despliegue el resultado del cliente cambiaría solo, sin que na
 nada y sin que quede registro de quién lo decidió. Así, desplegar no mueve ningún número
 y el cambio de criterio es un acto deliberado que queda en Auditoría.
 
-**El drawer de Ganancias no desaparece y no persiste.** Sigue sirviendo para lo mismo:
-probar un supuesto sin cambiarle el número a nadie. Lo que cambió es con qué abre — ahora
-con el criterio de la casa, no con un valor escrito en el componente.
+**La valuación salió del drawer (11/12/2026).** Durante unas horas estuvo en los dos
+lados: los mismos tres criterios en el drawer —temporales, para simular— y en la pantalla
+del criterio —guardados—. Con dos lugares para lo mismo, nadie sabía cuál estaba mirando.
+Quedó el que decide.
+
+El drawer sigue existiendo para lo que sí es de la vista: qué operaciones entran, qué
+moneda se mira, si cuentan las de cuenta corriente, los gastos y las transferencias. La
+valuación del stock ya no se toca ahí — se muestra cuál rige y se va a cambiarla.
 
 **Tres reglas que el código hace cumplir, estén o no en lo guardado:**
 

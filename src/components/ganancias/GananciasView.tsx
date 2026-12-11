@@ -6,7 +6,7 @@ import {
   calcPar, cotizacionPar, cotizacionUsd, SUPUESTOS_PAR, NOMBRE_PAR, SIMBOLO as SYM,
   type Cfg, type DiaAgg, type ParAgg, type TTAgg, type ParKey,
 } from '@/lib/ganancias-composicion'
-import { textoDeCierre, type Cierre } from '@/lib/cotizaciones/cierre'
+import { type Cierre } from '@/lib/cotizaciones/cierre'
 import { describirCriterio, type CriterioCasa } from '@/lib/ganancias-criterio'
 import type { Tenencia } from '@/lib/ganancias-datos'
 
@@ -81,22 +81,29 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
   })
   const setC = (patch: Partial<Cfg>) => setCfg(c => ({ ...c, ...patch }))
 
-  // Al cambiar de período cambia el cierre: el de noviembre no es el de diciembre. Se
-  // repone el valor propuesto, incluso si estaba editado a mano — un número tipeado para
-  // otro mes es justamente lo que no hay que arrastrar.
+  // LA VALUACIÓN NO SE CONFIGURA ACÁ (11/12/2026). El drawer tenía los mismos tres
+  // criterios que la pantalla del criterio de la casa, uno temporal y otro guardado, y
+  // con dos lugares para lo mismo nadie sabía cuál estaba mirando. Quedó el que decide.
+  //
+  // Entonces `resid`, `margen` y `cierre` del estado son un reflejo: salen del criterio
+  // de la casa y del mercado, y se reponen cuando cambia el período —el cierre de
+  // noviembre no es el de diciembre— o cuando cambia la moneda.
   useEffect(() => {
-    setCfg(c => ({ ...c, cierre: cierres[c.par]?.valor ?? SUPUESTOS_PAR[c.par].cierre }))
+    setCfg(c => ({
+      ...c,
+      resid: criterio[c.par].resid,
+      margen: criterio[c.par].margen,
+      cierre: cierres[c.par]?.valor ?? SUPUESTOS_PAR[c.par].cierre,
+    }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finPeriodo])
+  }, [finPeriodo, criterio])
   const toggleOp = (op: string) => setCfg(c => {
     const ops = new Set(c.ops); ops.has(op) ? ops.delete(op) : ops.add(op)
     return { ...c, ops }
   })
-  // "Estándar" es el criterio DE LA CASA, no un valor escrito acá: si el cliente eligió
-  // valuar a cotización de cierre, ese es su estándar y el sello tiene que decirlo.
+  // El sello mira solo lo que se puede cambiar desde esta pantalla. La valuación ya no
+  // está acá: es el criterio de la casa y por definición es el estándar.
   const esDefault = cfg.ops.size === 3 && cfg.par === 'usd' && cfg.cc
-    && cfg.resid === criterio.usd.resid
-    && Math.abs(cfg.margen - criterio.usd.margen) < 1e-9
     && cfg.gastos && cfg.transferencias
 
   useEffect(() => {
@@ -137,8 +144,6 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
   // Los cheques se valúan contra su valor nominal (1), no contra una cotización de
   // mercado: el rótulo y el paso del campo cambian para que se lea como lo que es.
   const esChq = cfg.par === 'chq'
-  /** El cierre de mercado del par que se está mirando, o null si no hay fuente. */
-  const cierreActual = cierres[cfg.par]
 
   return (
     <>
@@ -293,7 +298,7 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
             <p style={{ margin: '0 0 8px' }}>
               <b>Es el único número de acá que no tiene una operación detrás</b> — los demás salen de
               cosas que pasaron; este, de un supuesto sobre algo que todavía no pasó. Por eso se elige
-              en ⚙ Configuración. Con <b>margen fijo</b> se asume que cada unidad va a dejar ese margen
+              en el criterio de la casa (⚙ Configuración). Con <b>margen fijo</b> se asume que cada unidad va a dejar ese margen
               cuando se venda: es prudente y pesa poco. Con <b>cotización de cierre</b> se valúa lo que
               quedó contra esa cotización, así que el resultado pasa a incluir cuánto vale hoy más —o
               menos— de lo que costó: eso ya no es ganancia por operar sino <b>por tener</b>, y se
@@ -370,7 +375,8 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
 
       <div className="banner banner-info">
         🔒 Módulo con permiso individual — solo lo ven los usuarios con acceso a Ganancias.
-        Los supuestos del cálculo (margen del stock, gastos, par de monedas) se ajustan en ⚙ Configuración.
+        El par de monedas, los gastos y las transferencias se ajustan en ⚙ Configuración; la
+        valuación del stock, en el criterio de la casa.
       </div>
 
       {/* Drawer de configuración */}
@@ -420,59 +426,6 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
               <span className="track" />Incluir operaciones por cta cte
             </label>
             <div className="param-what">Qué modifica: <b>si lo comprado/vendido por cuenta corriente suma al volumen</b>. Por defecto se incluye.</div>
-          </div>
-          <div className="card param">
-            <p className="param-name">{NOMBRE_PAR[cfg.par]} que quedan en stock</p>
-            <div className="radio-row">
-              <label>
-                <input type="radio" name="gn-resid" checked={cfg.resid === 'fijo'} onChange={() => setC({ resid: 'fijo' })} />
-                Margen fijo por {sym}
-                <input className="inline-num num" type="number" value={cfg.margen} step={0.005} min={0}
-                  onChange={e => setC({ margen: Number(e.target.value) || 0 })} />
-              </label>
-              <label>
-                <input type="radio" name="gn-resid" checked={cfg.resid === 'costo'} onChange={() => setC({ resid: 'costo' })} />
-                Al costo (sin ganancia)
-              </label>
-              <label>
-                <input type="radio" name="gn-resid" checked={cfg.resid === 'mtm'} onChange={() => setC({ resid: 'mtm' })} />
-                {esChq ? 'A valor nominal' : 'A cotización de cierre'}
-                <input className="inline-num num" type="number" value={cfg.cierre} step={esChq ? 0.01 : 1} min={0}
-                  onChange={e => setC({ cierre: Number(e.target.value) || 0 })} />
-              </label>
-            </div>
-            {/* DE DÓNDE SALE EL NÚMERO (11/12/2026). Se dice siempre, no solo cuando hay
-                algo raro: un valor que aparece solo en un campo editable y no explica su
-                origen es un valor en el que nadie confía, y termina pisado a mano. */}
-            {!esChq && (
-              cierreActual ? (
-                <div className="param-what" style={{ marginTop: 6 }}>
-                  {textoDeCierre(cierreActual)}
-                  {cierreActual.aviso && (
-                    <span style={{ display: 'block', marginTop: 2, color: 'var(--ambar, #b07615)' }}>
-                      {cierreActual.aviso}
-                    </span>
-                  )}
-                  {Math.abs(cfg.cierre - cierreActual.valor) > 0.005 && (
-                    <span style={{ display: 'block', marginTop: 2 }}>
-                      Editado a mano. El de mercado es {fmt0.format(cierreActual.valor)}.{' '}
-                      <button type="button" className="chip" style={{ marginTop: 4 }}
-                        onClick={() => setC({ cierre: cierreActual.valor })}>
-                        Volver al de mercado
-                      </button>
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <div className="param-what" style={{ marginTop: 6 }}>
-                  Ninguna de las fuentes publica {NOMBRE_PAR[cfg.par].toLowerCase()} para este
-                  cierre, así que el valor se carga a mano.
-                </div>
-              )
-            )}
-            <div className="param-what">Qué modifica: <b>cuánta ganancia se le asigna a lo comprado que todavía no se vendió</b>. {esChq
-              ? 'En cheques el criterio es valuar la cartera a valor nominal (1,00): así la diferencia contra lo pagado se reconoce como ganancia en el momento del descuento.'
-              : 'Con margen fijo se asume un margen por unidad; a cotización de cierre se valúa contra el blue comprador del último día del período.'}</div>
           </div>
           <div className="card param">
             <p className="param-name">Gastos</p>
