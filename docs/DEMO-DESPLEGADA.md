@@ -34,20 +34,33 @@ Si la base no está sembrada, los pasos están en `demo/README.md`.
 2. GitHub → repositorio **ctas-ctes-casacambio**.
 3. **La rama NO es `main`.**
 
-### Por qué la rama importa
+### Por qué la rama importa: se despliega `desarrollo` (14/12/2026)
 
-`main` es lo que está en producción en lo del cliente. El circuito de cheques vive en la
-rama de trabajo y todavía no se mergeó, así que un sitio desplegado desde `main` **no
-tendría cartera de cheques** — justo lo que se quiere mostrar.
+`main` es lo que está en producción en lo del cliente. La demo tiene que mostrar lo que
+todavía no se desplegó, así que va sobre otra rama.
 
-Entonces el sitio de demo se configura sobre la rama de trabajo
-(`claude/gallant-wozniak-hyt3lc` o la que esté vigente), en *Branch to deploy*.
+Durante las primeras semanas el sitio apuntó directo a la rama de trabajo
+(`claude/gallant-wozniak-hyt3lc`). Eso tiene un problema: **ese nombre lo asigna el
+entorno y cambia en cada sesión**. Cuando cambia, Netlify sigue construyendo desde una
+rama que ya nadie mueve, la demo deja de actualizarse y no aparece ningún error — el
+síntoma es "probé y no se ven los cambios", que es exactamente el que más tiempo cuesta
+diagnosticar.
 
-Esto tiene una consecuencia que conviene tener presente: **la demo va a mostrar siempre lo
-último**, incluso cosas a medio terminar. Antes de mandar el link, abrirlo.
+Por eso existe **`desarrollo`**, una rama fija: en *Branch to deploy* va `desarrollo` y
+no se toca nunca más.
 
-El día que los cheques se mergeen a `main`, el sitio se puede pasar a `main` y esta
-distinción desaparece.
+### El circuito
+
+| Dónde | Rama | Base | Cuándo se mueve |
+|---|---|---|---|
+| Demo | `desarrollo` | Demo `drzfkgkfggvrtdaaoowf` | cada vez que hay algo para probar |
+| Producción | `main` | Producción `qsvjbafbjlexaeliqmfd` | cuando lo probado se aprueba |
+
+El trabajo se hace en la rama que el entorno asigne, se mergea a `desarrollo` para que el
+usuario lo pruebe en la demo, y recién con el visto bueno se mergea a `main`.
+
+Consecuencia a tener presente: **la demo muestra siempre lo último**, incluso cosas a
+medio terminar. Antes de mandar el link, abrirlo.
 
 4. El resto de las opciones de build ya vienen en `netlify.toml`. No tocarlas.
 5. **Antes de Deploy**: *Show advanced* → cargar las variables del punto siguiente.

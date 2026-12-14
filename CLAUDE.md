@@ -33,13 +33,15 @@ Documentación clave: `docs/SINCRONIZACION.md` (sync Sheet→DB), `docs/MOTOR-CA
   - **Cerrar con la única decisión que hace falta**, si hace falta alguna. Una, no
     cuatro.
   - Ampliar solo si lo piden. La premisa es "lo básico y conciso y yo te pido ampliar".
-- **Siempre cerrar con el `git pull`** (pedido del 2/12/2026): el trabajo se hace en un
-  contenedor en la nube y el usuario corre la app en SU máquina (`C:\dev\ctas-ctes-casacambio`,
-  Windows). Lo que se commitea no está en su disco hasta que él lo trae. Entonces, cada vez
-  que se commitea algo que va a usar o probar, la respuesta termina con el comando exacto:
-  `git pull` y, si toca código de la app, reiniciar `npm run dev`. Ya pasó dos veces que
-  probó una versión vieja y el síntoma parecía un error de código.
-  Corolario: lo que se escriba para que él ejecute tiene que andar en **Windows**.
+- **El `git pull` cuando hace falta** (pedido del 2/12/2026, acotado el 14/12/2026): el
+  trabajo se hace en un contenedor en la nube, y lo que se commitea no está en el disco del
+  usuario hasta que él lo trae. Al principio eso cerraba cada respuesta, porque él miraba la
+  app en su máquina y dos veces probó una versión vieja creyendo que era un error de código.
+  Desde que la demo está desplegada ya no mira la app ahí, así que el `git pull` se le pasa
+  **cuando hay un script `.mts` para correr**, y no en cada respuesta. Si toca código de la
+  app y él está trabajando local, va también el `npm run dev`.
+  Corolario que no cambia: lo que se escriba para que él ejecute tiene que andar en
+  **Windows**.
 - **`npm run verificar` antes de cada push** (pedido del 11/12/2026, por errores no
   forzados que costaron ida y vuelta). Corre los tipos, el validador de invariantes y los
   veintitantos validadores en 30 segundos. Con `-- todo` suma el build. **No se pushea
@@ -52,6 +54,17 @@ Documentación clave: `docs/SINCRONIZACION.md` (sync Sheet→DB), `docs/MOTOR-CA
     un error que ya pasó; no se agregan reglas por las dudas.
   - **De olvido** (se acordó hacer tres cosas y se hicieron dos): no los atrapa ninguna
     máquina. Antes de decir que algo está listo, releer lo que se acordó.
+- **Las tres ramas** (definido 14/12/2026): el trabajo va a la rama que el entorno asigne,
+  de ahí a **`desarrollo`** —que es lo que despliega el sitio de demostración, contra la
+  base de demo— y recién con el visto bueno del usuario a **`main`**, que es producción.
+  `desarrollo` existe porque el nombre de la rama de trabajo cambia en cada sesión: con
+  Netlify atado a ese nombre, la demo dejaba de actualizarse sin dar ningún error.
+  Nada llega a `main` sin que el usuario lo diga.
+- **El entorno local es opcional** (14/12/2026): el usuario mira la app en la demo
+  desplegada y en producción, corre las migraciones en el editor de Supabase, y
+  `npm run verificar` y el build los corro acá. Su copia en `C:\dev\ctas-ctes-casacambio`
+  le sirve solo para correr los scripts `.mts` que escriben en la base. Entonces el
+  `git pull` se le pasa cuando hay un script para correr, no en cada respuesta.
 - **Una cosa por vez** (mismo pedido): definir bien un tema antes de pasar al
   siguiente, y no empezar a programar sobre algo que todavía no está definido.
   Encontrar un problema nuevo mientras se construye es señal de que faltaba definición,
