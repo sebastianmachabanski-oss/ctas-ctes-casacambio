@@ -6,7 +6,7 @@ import Link from 'next/link'
  * Contestan preguntas distintas y conviene que se note cuáles existen: con un chip
  * suelto en cada pantalla, la tercera no se descubre nunca.
  *
- *   Por moneda  cuánto gané — el detalle del cálculo, una moneda por vez
+ *   Resultado   cuánto gané — el detalle del cálculo, una moneda por vez
  *   Origen      de qué está hecho el resultado de este período, todas las monedas
  *   Tablero     cómo viene — trece meses y la comparación
  *
@@ -22,7 +22,7 @@ import Link from 'next/link'
 export type VistaGanancias = 'moneda' | 'composicion' | 'tablero'
 
 const VISTAS: [VistaGanancias, string, string][] = [
-  ['moneda', '/dashboard/ganancias', 'Por moneda'],
+  ['moneda', '/dashboard/ganancias', 'Resultado'],
   ['composicion', '/dashboard/ganancias/composicion', 'Origen'],
   ['tablero', '/dashboard/ganancias/tablero', 'Tablero'],
 ]
