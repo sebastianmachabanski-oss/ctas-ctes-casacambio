@@ -512,6 +512,20 @@ body.cfg-open .cfg-drawer { transform: none; }
 .gn-card .gn-lbl { color: var(--muted); font-size: 12px; }
 .gn-card .gn-num { font-size: 27px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
 .gn-card .gn-pie { font-size: 11.5px; color: var(--muted); line-height: 1.45; margin-top: 2px; }
+
+/* LAS TRES FILAS, ALINEADAS ENTRE TARJETAS (16/12/2026).
+   Cada tarjeta era un flex independiente, así que un título de dos líneas —"Resultado de
+   diciembre de 2026 · todas las monedas"— empujaba su número hacia abajo y lo dejaba
+   desalineado con el de la tarjeta de al lado, y lo mismo el pie.
+   Con subgrid las tres filas (título, número, pie) las define la grilla de arriba y son
+   comunes a todas: la del título toma la altura del más largo y los números arrancan
+   todos a la misma altura.
+   Apiladas en pantalla angosta cada tarjeta cae en filas implícitas propias, que es
+   justo lo que corresponde ahí. Donde subgrid no exista, queda el flex de siempre. */
+@supports (grid-template-rows: subgrid) {
+  .gn-res { grid-template-rows: auto auto auto; }
+  .gn-card { display: grid; grid-template-rows: subgrid; grid-row: span 3; align-items: baseline; }
+}
 /* La prosa del desglose no sigue al ancho de la pantalla: a 1.900px una línea de texto
    corrida es ilegible. Las filas de números sí ocupan todo. */
 .gn-prosa { max-width: 82ch; }
