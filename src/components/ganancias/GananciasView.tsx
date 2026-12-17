@@ -251,7 +251,16 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
           {[
             ['Compraste', `${sym} ${fmt0.format(r.vC)}`, r.vC ? `a $ ${fmt0.format(r.t1)} promedio` : 'sin compras'],
             ['Vendiste', `${sym} ${fmt0.format(r.vV)}`, r.vV ? `a $ ${fmt0.format(r.t2)} promedio` : 'sin ventas'],
-            ['Te quedaron en stock', `${sym} ${fmt0.format(r.stock)}`, 'comprados sin vender'],
+            /* EL ROTULO SIGUE AL SIGNO (17/12/2026).
+               `r.stock` es el valor ABSOLUTO de comprado menos vendido, y la tarjeta
+               decía siempre "comprados sin vender". El 16/12 la casa compró 112.969 y
+               vendió 139.920, y la pantalla mostraba "te quedaron en stock 26.951
+               comprados sin vender" — justo lo contrario de lo que había pasado.
+               La valuación ya usaba el signo correcto; era solo el texto, que es peor:
+               el número estaba bien y la frase decía otra cosa. */
+            r.vC >= r.vV
+              ? ['Te quedaron en stock', `${sym} ${fmt0.format(r.stock)}`, 'comprados sin vender']
+              : ['Saliste de stock', `${sym} ${fmt0.format(r.stock)}`, 'vendidos de lo que ya tenías'],
             ['Gastos', ars(Math.round(r.g)), cfg.gastos && cfg.ops.has('GASTOS') ? 'descontados del total' : 'no descontados'],
             ['Transferencias cerradas', `${sym} ${fmt0.format(Math.round(r.ttMoneda))}`,
               !cfg.transferencias ? 'no sumadas'
@@ -359,7 +368,11 @@ export default function GananciasView({ dias, abiertas, puntasAbiertas, paresNeg
               ]
               : [
                 [`<b>${sym} ${fmt0.format(r.calzado)}</b> comprados y vendidos × esa diferencia`, ars(Math.round(r.calzado * r.spread)), r.calzado * r.spread >= 0 ? 'pos' : 'neg'],
-                [`<b>${sym} ${fmt0.format(r.stock)}</b> en ${esChq ? 'cartera' : 'stock'}, ${cfg.resid === 'fijo' ? `a margen fijo $ ${fmt3.format(cfg.margen)}` : cfg.resid === 'costo' ? 'valuados al costo' : esChq ? `valuados a nominal $ ${fmt3.format(cfg.cierre)}` : `valuados a cierre $ ${fmt0.format(cfg.cierre)}`}`, ars(Math.round(r.gResid)), r.gResid > 0 ? 'pos' : ''],
+                // Mismo caso que la tarjeta de arriba: `r.stock` es el valor absoluto, y
+                // decir "en stock" cuando se vendió más de lo que se compró es al revés.
+                // Con margen fijo el importe ya viene con signo —vender de más RESTA—,
+                // así que la frase tiene que acompañarlo.
+                [`<b>${sym} ${fmt0.format(r.stock)}</b> ${r.vC >= r.vV ? `en ${esChq ? 'cartera' : 'stock'}` : 'vendidos de más'}, ${cfg.resid === 'fijo' ? `a margen fijo $ ${fmt3.format(cfg.margen)}` : cfg.resid === 'costo' ? 'valuados al costo' : esChq ? `valuados a nominal $ ${fmt3.format(cfg.cierre)}` : `valuados a cierre $ ${fmt0.format(cfg.cierre)}`}`, ars(Math.round(r.gResid)), r.gResid > 0 ? 'pos' : r.gResid < 0 ? 'neg' : ''],
               ]),
             ['Gastos del período', ars(Math.round(r.g)), r.g < 0 ? 'neg' : ''],
             ['<b>Ganancia neta</b>', ars(Math.round(r.neto)), r.neto >= 0 ? 'pos' : 'neg'],
