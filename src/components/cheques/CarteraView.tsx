@@ -280,19 +280,6 @@ export default function CarteraView({
 
   return (
     <div className="p-4 md:p-6 space-y-4">
-      {/* Solapas. Cambian el listado, nunca las cifras de arriba. */}
-      <div className="card p-4 md:p-5" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {SOLAPAS.map(([clave, rotulo]) => (
-          <Link key={clave} href={`/dashboard/cheques?filtro=${clave}`}
-            className="chip" aria-current={filtro === clave ? 'page' : undefined}
-            style={filtro === clave
-              ? { background: 'var(--ink-1, #0f172a)', color: '#fff', borderColor: 'transparent' }
-              : undefined}>
-            {rotulo}
-          </Link>
-        ))}
-      </div>
-
       {/* Las cifras son SIEMPRE de la cartera entera: cambiar de solapa no puede cambiar
           cuánto hay en cartera. Por eso el total va acá arriba y no al pie de la tabla,
           donde se leía como el total de las filas visibles. */}
@@ -413,6 +400,26 @@ export default function CarteraView({
               Limpiar filtros
             </button>
           )}
+        </div>
+
+        {/* LAS SOLAPAS, PEGADAS A LA TABLA (17/12/2026).
+            Estaban arriba de todo, separadas de lo que filtran por las cinco tarjetas.
+            Y como las cifras NO cambian al tocarlas —son siempre de la cartera entera—,
+            desde allá arriba parecía que el botón movía todo lo de abajo, cuando lo único
+            que cambia es este listado. Acá al lado, eso se ve sin tener que explicarlo. */}
+        <div style={{
+          display: 'flex', gap: 8, flexWrap: 'wrap',
+          padding: '10px 16px 12px', borderBottom: '1px solid var(--grid)', marginBottom: 12,
+        }}>
+          {SOLAPAS.map(([clave, rotulo]) => (
+            <Link key={clave} href={`/dashboard/cheques?filtro=${clave}`}
+              className="chip" aria-current={filtro === clave ? 'page' : undefined}
+              style={filtro === clave
+                ? { background: 'var(--ink-1, #0f172a)', color: '#fff', borderColor: 'transparent' }
+                : undefined}>
+              {rotulo}
+            </Link>
+          ))}
         </div>
 
         {aviso && <div className="banner banner-warn" style={{ margin: '0 16px 12px' }}>{aviso}</div>}
