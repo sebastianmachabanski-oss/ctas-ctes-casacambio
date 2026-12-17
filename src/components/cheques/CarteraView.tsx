@@ -297,10 +297,9 @@ export default function CarteraView({
           cuánto hay en cartera. Por eso el total va acá arriba y no al pie de la tabla,
           donde se leía como el total de las filas visibles. */}
       {resumen && (
-        // Son CINCO tarjetas y `.saldos` acomoda de a cuatro con su mínimo de 240px: la
-        // quinta caía sola a un segundo renglón y quedaba huérfana. Con 190px entran las
-        // cinco en pantalla ancha y siguen apilándose solas en el teléfono.
-        <div className="saldos" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+        // Son CINCO tarjetas: `.saldos-cheques` las pone en una sola fila hasta los
+        // 820px y recién ahí las apila. Ver el comentario en globals.css.
+        <div className="saldos saldos-cheques">
           <Tarjeta rotulo="Total en cartera" importe={resumen.enCartera.importe} cuenta={resumen.enCartera.cheques} />
           <Tarjeta rotulo="Vencen hoy" importe={resumen.vencenHoy.importe} cuenta={resumen.vencenHoy.cheques} />
           <Tarjeta rotulo="Esta semana" importe={resumen.vencenSemana.importe} cuenta={resumen.vencenSemana.cheques} />

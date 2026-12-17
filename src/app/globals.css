@@ -129,6 +129,26 @@ body.cc-navopen .cc-scrim { opacity: 1; pointer-events: auto; }
 .saldo-card .val { font-size: 28px; font-weight: 750; letter-spacing: -.01em; margin: 6px 0 2px; }
 .saldo-card .nota { font-size: 12px; color: var(--muted); }
 
+/* LAS CINCO TARJETAS DE LA CARTERA, EN UNA SOLA FILA (17/12/2026).
+   `.saldos` acomoda con `auto-fit` y un mínimo por tarjeta, y con cinco eso se parte en
+   dos renglones por debajo de unos 1.040px de ancho útil — que es justo donde cae un
+   portátil con el escalado de Windows al 150%. La quinta quedaba sola abajo.
+   Acá las columnas son cinco fijas y el rótulo puede usar dos líneas en vez de exigir
+   ancho ("VENCIDOS SIN DEPOSITAR" es el que manda, no el importe). Con subgrid las tres
+   filas —rótulo, importe, nota— son comunes a las cinco, así que un rótulo de dos líneas
+   no empuja su importe abajo del de al lado. */
+.saldos-cheques { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.saldos-cheques .cur { white-space: normal; }
+.saldos-cheques .dot { flex: 0 0 auto; }
+@supports (grid-template-rows: subgrid) {
+  .saldos-cheques { grid-template-rows: auto auto auto; }
+  .saldos-cheques .saldo-card {
+    display: grid; grid-template-rows: subgrid; grid-row: span 3; align-content: start;
+  }
+}
+@media (max-width: 820px) { .saldos-cheques { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 470px) { .saldos-cheques { grid-template-columns: minmax(0, 1fr); } }
+
 /* ═══════════════ Tablero / cards de datos ═══════════════ */
 .sec-lbl { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
 /* Fila de tarjetas que se acomoda sola al ancho disponible. Se usa en Posición Ctas Ctes.
