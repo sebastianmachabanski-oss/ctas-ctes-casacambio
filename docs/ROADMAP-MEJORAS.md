@@ -725,7 +725,7 @@ El trabajo no es la columna: es que el acumulado dependa del orden y del filtro 
 puesta la grilla, y que siga siendo correcto al paginar. Un acumulado que cambia de
 sentido según cómo se ordene es peor que no tenerlo.
 
-### 7.4. Los precios promedio, visibles en Ganancias — **2 a 3 h**
+### 7.4. Los precios promedio, visibles en Ganancias — **HECHO 17/12/2026**
 
 La pantalla explica el resultado diciendo que se compraron tantos dólares a precio
 promedio y se vendieron tantos otros a precio promedio, pero no informa esos dos precios.
@@ -736,6 +736,12 @@ lo que el cliente está tratando de entender, y de ahí salen otras preguntas: s
 del período es el que se pensaba, si se operó efectivamente a los precios acordados.
 
 Es la más chica de las cuatro y la única que no necesita tablas nuevas.
+
+**Hecho el 17/12/2026.** La pantalla Resultado ya los mostraba; la que no era Origen, que
+listaba el spread por unidad sin las dos puntas que lo forman. Ahora la tabla tiene las
+columnas "Compró a" y "Vendió a". Un precio en cero se muestra con un guion y no con
+"0,00": significa que de ese lado no hubo operaciones en el período, y un cero se leería
+como haber comprado regalado.
 
 ## Secuencia de venta recomendada
 

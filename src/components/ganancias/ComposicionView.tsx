@@ -150,6 +150,13 @@ export default function ComposicionView({
                   <th>Moneda</th>
                   <th>Volumen operado</th>
                   <th>Volumen calzado</th>
+                  {/* LOS DOS PRECIOS QUE FORMAN EL SPREAD (17/12/2026).
+                      La tabla mostraba la diferencia entre puntas pero no las puntas, y
+                      sin ellas no se puede contrastar la ganancia contra el volumen: a
+                      cuánto se compró y a cuánto se vendió es la primera pregunta que
+                      aparece al mirar este número. El cálculo ya los tenía. */}
+                  <th>Compró a</th>
+                  <th>Vendió a</th>
                   <th>Spread por unidad</th>
                   <th>Valuación del stock</th>
                   <th>Aporta</th>
@@ -176,6 +183,15 @@ export default function ComposicionView({
                       {SIMBOLO[m.par]} {fmt0.format(Math.round(m.operado))}
                     </td>
                     <td className="num">{SIMBOLO[m.par]} {fmt0.format(Math.round(m.calzado))}</td>
+                    {/* Un precio en cero no es un precio: significa que de ese lado no
+                        hubo operaciones en el período. Se muestra el guion y no "0,00",
+                        que se leería como haber comprado regalado. */}
+                    <td className="num" style={{ color: 'var(--muted)' }}>
+                      {m.t1 > 0 ? `$ ${fmt2.format(m.t1)}` : <span className="zero">—</span>}
+                    </td>
+                    <td className="num" style={{ color: 'var(--muted)' }}>
+                      {m.t2 > 0 ? `$ ${fmt2.format(m.t2)}` : <span className="zero">—</span>}
+                    </td>
                     <td className="num">
                       {m.spread === 0
                         ? <span className="zero">—</span>
@@ -203,7 +219,7 @@ export default function ComposicionView({
                 ))}
                 {c.monedas.length === 0 && (
                   <tr>
-                    <td colSpan={7} style={{ color: 'var(--muted)', fontWeight: 400 }}>
+                    <td colSpan={9} style={{ color: 'var(--muted)', fontWeight: 400 }}>
                       No hubo operaciones de cambio en el período.
                     </td>
                   </tr>
@@ -287,7 +303,11 @@ function Cierre({ texto, nota, valor, apagado = false, primera = false, total = 
   const borde = total || primera ? '2px solid var(--grid)' : undefined
   return (
     <tr style={{ opacity: apagado ? 0.5 : 1 }}>
-      <td colSpan={5} style={{
+      {/* Siete, no cinco: la tabla pasó de siete columnas a nueve el 17/12/2026 al sumar
+          los dos precios promedio. El texto llega hasta antes de "Aporta", que es la
+          columna que estas filas continúan — con el número viejo, los importes del pie
+          caían una columna corridos respecto de los de arriba. */}
+      <td colSpan={7} style={{
         fontSize: total ? 13.5 : 13, fontWeight: total ? 700 : 400,
         borderTop: borde, padding: total ? '11px 9px' : undefined,
       }}>
