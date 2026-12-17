@@ -89,6 +89,12 @@ export default function ListaCalle({
             <span style={{ fontWeight: 650, fontSize: 13 }}>🚚 {repartidor}</span>
             <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>{movs.length} mov.</span>
           </div>
+          {/* SCROLL POR RUTA (17/12/2026). Sin esto, una ruta con muchos movimientos
+              empujaba a las demás fuera de la pantalla y había que bajar un rato para
+              llegar a la siguiente. Acá cada ruta ocupa lo mismo y se comparan de un
+              vistazo, que es para lo que sirve esta pantalla. El alto deja ver unos seis
+              movimientos; si hay más, la ruta scrollea sola. */}
+          <div style={{ maxHeight: 320, overflowY: 'auto' }}>
           {movs.map(m => (
             <div key={m.id} style={{ padding: '9px 16px', borderBottom: '1px solid var(--grid)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5 }}>
               <div style={{ minWidth: 0 }}>
@@ -113,6 +119,7 @@ export default function ListaCalle({
               </div>
             </div>
           ))}
+          </div>
         </div>
       ))}
 

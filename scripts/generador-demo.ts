@@ -98,8 +98,15 @@ export function generarDia(c: ContextoDia): void {
         propio: moneda, externo: 'PESOS',
         monto: redondo(entre(tMin, tMax), 50),
         cotizacion: cot + spread,
-        // Una parte de lo vendido sale con un repartidor: alimenta "Dinero en calle".
-        debe: !compra && azar() < 0.12 ? uno(REPARTIDORES) : null,
+        /**
+         * Una parte de lo vendido sale con un repartidor: alimenta "Dinero en calle".
+         *
+         * Era 0,12 y en catorce meses daban 202 filas repartidas entre tres rutas: cada
+         * tarjeta de la pantalla quedaba con setenta movimientos y había que scrollear
+         * un rato para ver la siguiente. La pantalla sirve para saber cuánto hay afuera
+         * y con quién, y eso se lee mejor con pocos renglones por ruta (17/12/2026).
+         */
+        debe: !compra && azar() < 0.035 ? uno(REPARTIDORES) : null,
       })
     }
   }

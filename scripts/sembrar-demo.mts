@@ -89,10 +89,27 @@ const redondo = (n: number, paso: number) => Math.max(paso, Math.round(n / paso)
  * la Argentina no llama la atención.
  */
 function cotizacion(moneda: string, dia: number): number {
-  const base: Record<string, number> = { DOLARES: 1500, EUROS: 1700, REALES: 290, USDT: 1495, LIBRAS: 1950 }
+  /**
+   * LAS BASES SON LAS DEL MERCADO DE HOY, Y ESO NO ES UN DETALLE (17/12/2026).
+   *
+   * La demo valúa su stock con el CIERRE DE MERCADO, que sale de fuentes reales
+   * —dolarhoy, dolarapi, la serie histórica— y no de estos números. Si acá el dólar vale
+   * 1.500 y afuera 1.690, la diferencia de 190 pesos multiplicada por los 350.000
+   * dólares de stock son 66 millones que aparecen como ganancia o pérdida según el mes,
+   * sin que haya pasado nada. Era por eso que el tablero de la demo mostraba meses en
+   * rojo con un negocio que gana todos los meses.
+   *
+   * Entonces estas bases tienen que seguir al mercado. Al actualizarlas, mirar la banda
+   * de cotizaciones de la pantalla de Inicio y poner esos valores.
+   */
+  const base: Record<string, number> = { DOLARES: 1690, EUROS: 1720, REALES: 281, USDT: 1740, LIBRAS: 2150 }
   // Las bases son de HOY, así que se retrocede desde el final: el día más viejo es el
   // más barato. Si no, la demo arrancaría cara y terminaría más cara todavía.
-  const deriva = 1 - (DIAS - dia) * 0.0011 + (azar() - 0.5) * 0.012
+  // 0,04 % diario son unos 18 puntos en catorce meses, que es lo que se movió el blue de
+  // verdad entre octubre de 2025 y diciembre de 2026. Antes era 0,0011 —46 puntos— y la
+  // serie de la demo se despegaba de la real: el stock quedaba valuado contra un mercado
+  // que nunca estuvo ahí.
+  const deriva = 1 - (DIAS - dia) * 0.0004 + (azar() - 0.5) * 0.012
   return Math.round(base[moneda] * Math.max(0.3, deriva))
 }
 
@@ -238,6 +255,55 @@ for (let atras = DIAS; atras >= 0; atras--) {
   })
 }
 
+/**
+ * Cuánto le agrega —o le saca— al resultado de cada mes valuar la tenencia a la
+ * cotización de cierre, en vez de con el margen fijo.
+ *
+ * POR QUÉ ESTÁ ACÁ
+ * El informe de arriba usa el criterio por defecto, que es el margen fijo. Con ese, la
+ * demo da positivo todos los meses. Pero el criterio que varios clientes quieren ver es
+ * el de cierre, y ahí entra un término que el otro no tiene:
+ *
+ *     tenencia al abrir el mes × (cotización de cierre − cotización de apertura)
+ *
+ * Con una tenencia grande ese término domina: 350.000 dólares y una baja de 30 pesos son
+ * 10,5 millones negativos contra una ganancia operativa de 6. El mes cierra en rojo sin
+ * que el negocio haya andado mal, y en una demostración eso no se puede explicar.
+ *
+ * Por eso se informa acá: si esta columna es del orden del resultado del mes, la demo no
+ * se puede mostrar con ese criterio y hay que bajar el stock objetivo o subir el volumen.
+ */
+function efectoValuacion(): string {
+  const fmt = (n: number) => new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 }).format(Math.round(n))
+  // Tenencia de dólares y cotización, al cierre de cada mes.
+  const porMes = new Map<string, { ten: number; cot: number }>()
+  let ten = 0
+  for (const m of movimientos) {
+    ten += Number(m.dolares) || 0
+    const mes = String(m.fecha).slice(0, 7)
+    // `indice` no viaja en la fila: la cotización del cierre sale del último día del mes,
+    // que es la última que se usó para operar.
+    porMes.set(mes, { ten, cot: Number(m.cot) > 0 && m.dolares ? Number(m.cot) : (porMes.get(mes)?.cot ?? 0) })
+  }
+  const meses = [...porMes.keys()].sort()
+  const lineas: string[] = []
+  const serie = serieDeDias(agruparPorDia(movimientos))
+  for (let i = 1; i < meses.length; i++) {
+    const a = porMes.get(meses[i - 1])!, b = porMes.get(meses[i])!
+    if (!a.cot || !b.cot) continue
+    const efecto = a.ten * (b.cot - a.cot)
+    const neto = serie.find(x => x.mes === meses[i])?.neto ?? 0
+    const signo = neto + efecto >= 0 ? '' : '  ← el mes cerraría NEGATIVO'
+    lineas.push(`  ${meses[i]}  tenencia ${fmt(a.ten).padStart(9)} USD  `
+      + `cotización ${fmt(a.cot)} → ${fmt(b.cot)}  `
+      + `efecto ${fmt(efecto).padStart(13)}  resultado ${fmt(neto + efecto).padStart(13)}${signo}`)
+  }
+  const rojos = lineas.filter(l => l.includes('NEGATIVO')).length
+  return lineas.join('\n') + (rojos
+    ? `\n  ⚠️  ${rojos} mes(es) cerrarían en rojo con ese criterio: la tenencia pesa más que la operación.`
+    : '\n  ✅ Ningún mes cierra en rojo con ese criterio.')
+}
+
 // ── Vista previa ───────────────────────────────────────────────────────────
 // Permite revisar qué se va a cargar sin tocar ninguna base. Los totales de acá son los
 // mismos que después van a aparecer en las pantallas.
@@ -257,6 +323,9 @@ VISTA PREVIA — no se escribió nada.
 
 RESULTADO POR MES — lo que va a mostrar el tablero
 ${informeDeSerie(serieDeDias(agruparPorDia(movimientos)))}
+
+SI SE VALÚA A COTIZACIÓN DE CIERRE
+${efectoValuacion()}
 
 SALDOS DE CAJA
   Pesos      ${fmt(suma('pesos'))}
