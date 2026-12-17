@@ -35,6 +35,7 @@ import { CUENTAS, EVENTUALES, REPARTIDORES, CONTRAPARTES_TT, CONCEPTOS_GASTO } f
 import { controlGastoFijo, esHabil, generarDia } from './generador-demo'
 import { credenciales } from './env-local'
 import { agruparPorDia, informeDeSerie, serieDeDias } from './serie-demo'
+import { describirSerie, hacerCotizador, leerSerieReal } from './cotizaciones-demo'
 
 const CONFIRMADO = process.argv.includes('--confirmo-que-es-una-base-de-demo')
 /** Genera y muestra el resumen SIN escribir nada ni conectarse. Para revisar antes. */
@@ -88,7 +89,7 @@ const redondo = (n: number, paso: number) => Math.max(paso, Math.round(n / paso)
  * el dólar quedaría quieto. 0,11 % diario son unos 46 puntos en catorce meses, que para
  * la Argentina no llama la atención.
  */
-function cotizacion(moneda: string, dia: number): number {
+function derivaInventada(moneda: string, dia: number): number {
   /**
    * LAS BASES SON LAS DEL MERCADO DE HOY, Y ESO NO ES UN DETALLE (17/12/2026).
    *
@@ -236,6 +237,19 @@ function convieneQueEntre(moneda: string): boolean {
   return azar() < Math.min(0.9, Math.max(0.1, 0.5 + desvio))
 }
 
+/**
+ * LAS COTIZACIONES SALEN DEL MERCADO, NO DE UNA FÓRMULA (17/12/2026).
+ *
+ * La demo valúa su stock con el cierre de mercado, que lee `cotizaciones_mercado`. Si las
+ * operaciones se generan con otra curva, la diferencia entre las dos —multiplicada por
+ * los 350.000 dólares de stock— se muestra como resultado del mes. Ver cotizaciones-demo.ts.
+ *
+ * Sin credenciales, que es el caso de `--vista-previa` a secas, cae a la deriva inventada
+ * y el informe lo dice.
+ */
+const serieReal = 'problema' in cred ? null : await leerSerieReal(db)
+const cotizarEn = hacerCotizador(serieReal, derivaInventada)
+
 for (const [moneda, monto] of INICIAL) {
   registrar({
     fecha: fechaDe(DIAS), tipo: 'CAJA', cliente: 'SALDO INICIAL',
@@ -250,7 +264,9 @@ for (let atras = DIAS; atras >= 0; atras--) {
   const fecha = fechaDe(atras)
   if (!esHabil(fecha)) continue
   generarDia({
-    fecha, indice: DIAS - atras, azar, cotizacion, convieneQueEntre,
+    fecha, indice: DIAS - atras, azar,
+    cotizacion: (moneda, indice) => cotizarEn(moneda, fecha, indice),
+    convieneQueEntre,
     tomarGastoFijoDelMes, registrar, elenco,
   })
 }
@@ -318,6 +334,7 @@ VISTA PREVIA — no se escribió nada.
   Movimientos           ${movimientos.length}
   De cuenta corriente   ${diario.length}
   Transferencias        ${movimientos.filter(m => m.op === 'T').length / 2} (dos patas cada una)
+  Cotizaciones          ${describirSerie(serieReal)}
   Desde                 ${movimientos[0].fecha}
   Hasta                 ${movimientos[movimientos.length - 1].fecha}
 

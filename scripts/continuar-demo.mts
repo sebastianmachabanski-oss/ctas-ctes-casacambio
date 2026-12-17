@@ -47,6 +47,7 @@ import { createClient } from '@supabase/supabase-js'
 import { calcularMovimiento } from '../src/lib/motor-calculo'
 import { CUENTAS, EVENTUALES, REPARTIDORES, CONTRAPARTES_TT, CONCEPTOS_GASTO } from './elenco-demo'
 import { controlGastoFijo, esHabil, generarDia } from './generador-demo'
+import { describirSerie, hacerCotizador, leerSerieReal } from './cotizaciones-demo'
 import { credenciales } from './env-local'
 import { cargarGanancias } from '../src/lib/ganancias-datos'
 import { agruparPorDia, informeDeSerie, serieDeDias } from './serie-demo'
@@ -240,6 +241,18 @@ const cotizacionAtras = (moneda: string, dia: number): number =>
   Math.round(primeraCot[moneda] * (1 - (fechasAtras.length - dia) * 0.0015 + (azar() - 0.5) * 0.012))
 
 /**
+ * LAS COTIZACIONES SALEN DEL MERCADO (17/12/2026).
+ *
+ * Las dos derivas de arriba quedan de respaldo, para una base sin cotizaciones cargadas.
+ * Mientras las haya, los días se generan con la serie real del blue, que es la misma con
+ * la que después se valúa el stock. Ver cotizaciones-demo.ts: si las dos curvas no son la
+ * misma, su diferencia aparece como resultado del mes.
+ */
+const serieReal = await leerSerieReal(db)
+const cotizarAtras = hacerCotizador(serieReal, cotizacionAtras)
+const cotizarAdelante = hacerCotizador(serieReal, cotizacion)
+
+/**
  * Stock objetivo por moneda.
  *
  * Es el que tiene HOY la base, no una constante: el objetivo de la demo es que los
@@ -349,7 +362,8 @@ function convieneQueEntreEnElRelleno(moneda: string): boolean {
 const desdeMovimiento = movimientos.length
 fechasAtras.forEach((fecha, dia) => {
   generarDia({
-    fecha, indice: dia, azar, cotizacion: cotizacionAtras,
+    fecha, indice: dia, azar,
+    cotizacion: (moneda, indice) => cotizarAtras(moneda, fecha, indice),
     convieneQueEntre: convieneQueEntreEnElRelleno,
     tomarGastoFijoDelMes, registrar, elenco,
   })
@@ -398,7 +412,9 @@ if (desde) {
 // Y después los días que faltan hasta hoy.
 fechas.forEach((fecha, dia) => {
   generarDia({
-    fecha, indice: dia, azar, cotizacion, convieneQueEntre,
+    fecha, indice: dia, azar,
+    cotizacion: (moneda, indice) => cotizarAdelante(moneda, fecha, indice),
+    convieneQueEntre,
     tomarGastoFijoDelMes, registrar, elenco,
   })
 })
@@ -431,6 +447,7 @@ console.log(`
   La base va del          ${primeraFecha} al ${ultimaFecha}
 ${desde ? `  Se rellena hacia atrás  ${desde} → ${primeraFecha} (${fechasAtras.length} días hábiles, ${movimientosAtras} movimientos)\n` : ''}\
 ${fechas.length ? `  Se agrega adelante      ${fechas[0]} → ${fechas[fechas.length - 1]} (${fechas.length} días hábiles)` : '  Adelante                nada pendiente'}
+  Cotizaciones            ${describirSerie(serieReal)}
   Movimientos en total    ${movimientos.length}
   De cuenta corriente     ${diario.length}
   Transferencias          ${movimientos.filter(m => m.op === 'T').length / 2} (dos patas cada una)
