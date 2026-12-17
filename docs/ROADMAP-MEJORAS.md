@@ -689,6 +689,54 @@ El trabajo es que el rechazo ofrezca las tres salidas y arme el movimiento:
 
 ---
 
+## 7. Control de caja (propuestas del cliente, 17/12/2026)
+
+Las cuatro salieron de la misma necesidad: poder reconstruir qué pasó cuando la caja no
+cuadra. Vienen después de dos episodios reales —un faltante un viernes y un sobrante el
+lunes siguiente— donde se perdieron horas sin un punto de partida confiable.
+
+### 7.1. Marca de caja hecha en el listado de movimientos — **4 a 6 h**
+
+Un sello en la grilla que diga "acá la caja cerró bien, con quién y cuándo". Sirve para
+revisar hacia atrás desde un punto de éxito en vez de desde el principio: cuando falta
+plata, lo que hay que acotar es el tramo entre la última marca y ahora.
+
+Hoy, sin marca, revisar un descuadre obliga a mirar el día entero.
+
+### 7.2. Arqueo con conteo de billetes — **10 a 14 h**
+
+Al poner la marca de 7.1, un panel para cargar cuántos billetes de cada denominación hay
+de cada moneda. Deja registrado fecha, hora, operador, saldo que esperaba el sistema,
+saldo contado, diferencia y el detalle del conteo.
+
+Es lo que convierte la marca en un control: sin el conteo, la marca dice que alguien
+apretó un botón; con el conteo, dice cuánto había de verdad. Y la diferencia queda
+guardada, así que un faltante deja rastro en vez de depender de que alguien se acuerde.
+
+Va atada a 7.1: son la misma función, una sin la otra queda a medias.
+
+### 7.3. Saldo acumulado en cada fila de la grilla — **6 a 8 h**
+
+Una columna más que muestre cómo iba quedando la caja después de cada movimiento.
+Permite ver en qué fila exacta el saldo se despegó de lo contado, que es la pregunta que
+no se puede contestar hoy.
+
+El trabajo no es la columna: es que el acumulado dependa del orden y del filtro que tenga
+puesta la grilla, y que siga siendo correcto al paginar. Un acumulado que cambia de
+sentido según cómo se ordene es peor que no tenerlo.
+
+### 7.4. Los precios promedio, visibles en Ganancias — **2 a 3 h**
+
+La pantalla explica el resultado diciendo que se compraron tantos dólares a precio
+promedio y se vendieron tantos otros a precio promedio, pero no informa esos dos precios.
+El cálculo ya los tiene: son `t1` y `t2` en `src/lib/ganancias-composicion.ts`.
+
+Con los dos a la vista se puede contrastar la ganancia contra el volumen operado, que es
+lo que el cliente está tratando de entender, y de ahí salen otras preguntas: si el spread
+del período es el que se pensaba, si se operó efectivamente a los precios acordados.
+
+Es la más chica de las cuatro y la única que no necesita tablas nuevas.
+
 ## Secuencia de venta recomendada
 
 | Orden | Módulos | Esfuerzo | Por qué en este orden |

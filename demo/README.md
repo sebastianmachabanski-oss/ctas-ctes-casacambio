@@ -42,7 +42,7 @@ propósito, porque es parte de lo que se está mostrando.
 
 ---
 
-## Pendiente: falta un usuario OPERADOR en la base de demo (3/12/2026)
+## El usuario OPERADOR de la demo (anotado el 3/12/2026, resuelto el 17/12/2026)
 
 Hoy la base de demostración tiene dos usuarios: el **superadmin** (`demo@ejemplo.com`) y
 el **cliente** (`cliente@ejemplo.com`). No hay ninguno con rol **operador**, y hace falta
@@ -56,10 +56,17 @@ por dos razones distintas:
   Auditoría, y que no puede editar ni borrar transacciones. Es el mismo recurso que ya usa
   el video al entrar como cliente.
 
-Se crea igual que los otros: con `scripts/reponer-clave.mts` sobre un usuario nuevo, y
-pasando `--sin-cambio-obligatorio`, que en una demostración es obligatorio — frenar el
-primer ingreso con el formulario de cambio de clave delante del interesado arruina el
-momento.
+Lo crea `scripts/crear-operador-demo.mts`, con las mismas guardas que el del cliente:
+
+    npm run base demo
+    npx tsx scripts/crear-operador-demo.mts --confirmo-que-es-una-base-de-demo
+
+Queda como `operador@ejemplo.com` / `Demo1234!`, y NO pide cambiar la clave en el primer
+ingreso — frenar ese ingreso con el formulario de cambio de contraseña, delante del
+interesado, arruina el momento.
+
+Se puede correr de nuevo: si el usuario ya existe le repone la clave, que es lo que hace
+falta cada vez que se rehace la base.
 
 ---
 
