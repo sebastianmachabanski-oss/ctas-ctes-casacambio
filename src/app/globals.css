@@ -138,15 +138,24 @@ body.cc-navopen .cc-scrim { opacity: 1; pointer-events: auto; }
    filas —rótulo, importe, nota— son comunes a las cinco, así que un rótulo de dos líneas
    no empuja su importe abajo del de al lado. */
 .saldos-cheques { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.saldos-cheques .cur { white-space: normal; }
+.saldos-cheques .cur { white-space: normal; font-size: 10.5px; }
 .saldos-cheques .dot { flex: 0 0 auto; }
+/* Más chicas que las de otras pantallas, que son tres o cuatro y no cinco.
+   El importe a 28px necesita 1.051px de ancho útil para que las cinco entren sin
+   partirse —y ahí "$ 4.958.000" quedaba en dos renglones, con el signo arriba solo—.
+   A 20px entra desde unos 800px, que es todo el rango en que están en una fila. */
+.saldos-cheques .saldo-card { padding: 13px 14px; }
+.saldos-cheques .val { font-size: 20px; margin: 5px 0 2px; }
+.saldos-cheques .nota { font-size: 11.5px; }
 @supports (grid-template-rows: subgrid) {
   .saldos-cheques { grid-template-rows: auto auto auto; }
   .saldos-cheques .saldo-card {
     display: grid; grid-template-rows: subgrid; grid-row: span 3; align-content: start;
   }
 }
-@media (max-width: 820px) { .saldos-cheques { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Apilan a los 860px y no antes: por debajo de eso el importe de 20px ya no entra en
+   una línea y se partía con el signo arriba solo. Medido, no estimado. */
+@media (max-width: 860px) { .saldos-cheques { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 470px) { .saldos-cheques { grid-template-columns: minmax(0, 1fr); } }
 
 /* ═══════════════ Tablero / cards de datos ═══════════════ */
