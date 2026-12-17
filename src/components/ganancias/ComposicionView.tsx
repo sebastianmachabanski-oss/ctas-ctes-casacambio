@@ -5,6 +5,7 @@ import {
   componer, SIMBOLO, type DiaAgg, type ParKey, type Supuesto,
 } from '@/lib/ganancias-composicion'
 import { describirCriterio, esElPorDefecto, type CriterioCasa } from '@/lib/ganancias-criterio'
+import QueEntra from './QueEntra'
 import DrawerConfig, { BotonConfig } from './DrawerConfig'
 
 /**
@@ -241,24 +242,10 @@ export default function ComposicionView({
       {/* Los tres interruptores de esta vista viven en el panel, igual que en las otras
           dos pantallas: un solo lugar de configuración en todo Ganancias. */}
       <DrawerConfig criterio={criterio}>
-        <div className="card param">
-          <p className="param-name">Qué entra en la cuenta</p>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <button className={`chip ${cc ? 'on' : ''}`} onClick={() => setCc(v => !v)} aria-pressed={cc}>
-              Cuenta corriente
-            </button>
-            <button className={`chip ${gastos ? 'on' : ''}`} onClick={() => setGastos(v => !v)} aria-pressed={gastos}>
-              Gastos
-            </button>
-            <button className={`chip ${transferencias ? 'on' : ''}`} onClick={() => setTransferencias(v => !v)} aria-pressed={transferencias}>
-              Transferencias
-            </button>
-          </div>
-          <div className="param-what">
-            Qué modifica: <b>qué suma al resultado</b>. Lo operado por cuenta corriente,
-            los gastos del período y el neto de las transferencias cerradas.
-          </div>
-        </div>
+        <QueEntra
+          cc={cc} gastos={gastos} transferencias={transferencias}
+          onCc={setCc} onGastos={setGastos} onTransferencias={setTransferencias}
+        />
       </DrawerConfig>
 
       {/* Avisos: una moneda con transferencias que no se pudo convertir queda fuera del

@@ -93,6 +93,28 @@ console.log('\n── El criterio de valuación se edita en un solo lugar ──
     editan.join('\n      '))
 }
 
+console.log('\n── Qué entra en el resultado, en un solo lugar ────────────')
+{
+  // El 17/12/2026: los interruptores de cuenta corriente, gastos y transferencias
+  // existían en Ganancias y en Origen por separado, y habían quedado distintos sin que
+  // nadie lo decidiera — tres bloques con interruptores en una, un bloque con chips
+  // llamado "Qué entra en la cuenta" en la otra. Mismo efecto sobre el número, dos
+  // presentaciones, y nada que avisara.
+  //
+  // Se busca el CONTROL atado al estado, igual que con el criterio: un `checked` que
+  // mencione la variable. Una pantalla que solo lea `gastos` para calcular no cuenta.
+  const editan = archivos('src/components', ['.tsx']).filter(p => {
+    const t = leer(p)
+    return /checked=\{[^}]*\b(gastos|transferencias)\b/.test(t)
+  })
+  assert(editan.length <= 1,
+    'solo un componente deja elegir qué entra en el resultado',
+    editan.join('\n      '))
+  assert(editan.length === 0 || editan.some(p => p.endsWith('QueEntra.tsx')),
+    'y es el componente compartido, no una pantalla suelta',
+    editan.join('\n      '))
+}
+
 console.log('\n── Las tres vistas de Ganancias usan el criterio ──────────')
 {
   // Composición y tablero nacieron usando `SUPUESTOS_PAR` por defecto, así que se podía
