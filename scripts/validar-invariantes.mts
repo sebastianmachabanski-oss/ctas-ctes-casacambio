@@ -168,5 +168,18 @@ console.log('\n── Lo que corre en Windows no arma rutas a mano ────�
     malos.join('\n      '))
 }
 
+console.log('\n── Un cajón que se dibuja se tiene que poder abrir ───────')
+{
+  // 18/12/2026: el panel de arqueo dibujaba el markup del cajón al abrirse, pero lo que
+  // lo hace visible es la clase `cfg-open` en el `body` —el CSS lo tiene fuera de
+  // pantalla con translateX(103%) hasta entonces—. Resultado: el botón no hacía nada y
+  // no había ningún error en ningún lado.
+  const culpables = archivos('src/components', ['.tsx'])
+    .filter(f => leer(f).includes('cfg-drawer') && !leer(f).includes('cfg-open'))
+  assert(culpables.length === 0,
+    'todo componente que dibuja .cfg-drawer toca la clase cfg-open del body',
+    culpables.length ? `sin cfg-open: ${culpables.join(', ')}` : '')
+}
+
 console.log(`\n${ok} OK, ${fail} fallidas\n`)
 process.exit(fail ? 1 : 0)
