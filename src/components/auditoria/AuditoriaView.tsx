@@ -31,6 +31,7 @@ const ACCIONES: { v: string; label: string }[] = [
   { v: 'login_fallido',  label: 'Ingreso fallido' },
   { v: 'usuario',        label: 'Usuarios' },
   { v: 'config',         label: 'Configuración' },
+  { v: 'arqueo',         label: 'Arqueo de caja' },
 ]
 const ETIQUETA: Record<string, string> = Object.fromEntries(ACCIONES.map(a => [a.v, a.label]))
 
@@ -41,6 +42,9 @@ function badge(a: string) {
     case 'alta':          return 'tag-green'
     case 'edicion':       return 'tag-blue'
     case 'login_fallido': return 'tag-red'
+    // El arqueo se busca en la lista para ubicar hasta cuándo la caja estuvo bien, así
+    // que tiene que saltar entre decenas de altas y ediciones.
+    case 'arqueo':        return 'tag-blue'
     default:              return 'tag-gray'
   }
 }

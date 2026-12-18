@@ -112,6 +112,22 @@ export default async function InicioPage({
     saldo: searchParams.tsaldo,
   })
 
+  // 4) Los arqueos recientes: la línea de "última vez que se cerró la caja" arriba y las
+  //    marcas dentro del listado.
+  //
+  //    Si la tabla todavía no existe —la migración se corre a mano en el editor de
+  //    Supabase— la consulta falla, y eso NO puede tumbar la pantalla operativa: sin
+  //    arqueos la pantalla es exactamente la de antes.
+  const { data: arqueosData } = await (supabase as any)
+    .from('arqueos')
+    .select('id, fecha, momento, estado, usuario_nombre')
+    .order('fecha', { ascending: false })
+    .order('momento', { ascending: false })
+    .limit(120)
+  const arqueos = (arqueosData ?? []) as {
+    id: string; fecha: string; momento: string; estado: string; usuario_nombre: string
+  }[]
+
   // "Saldo en caja" = valor en la moneda (el número grande de la tarjeta, del período
   // elegido) − calle: el efectivo físico que debería haber en la caja (fila "Saldo en
   // caja" de la planilla). Coincide con filtrar la planilla por ese mismo período.
@@ -138,6 +154,7 @@ export default async function InicioPage({
         periodo={(PERIODOS as readonly string[]).includes(p) ? p : ''}
         rDesde={searchParams.desde ?? ''}
         rHasta={searchParams.hasta ?? ''}
+        ultimoArqueo={arqueos[0] ?? null}
       />
 
       {/* El listado arranca donde estaba la banda de cotizaciones, que se mudó a la barra
@@ -161,6 +178,7 @@ export default async function InicioPage({
             movimientos={tx.movimientos}
             saldos={tx.saldos}
             verSaldo={tx.verSaldo}
+            arqueos={arqueos}
             puedeEditar={esAdmin(profile.rol)}
             desde={tx.desde}
             hasta={tx.hasta}
