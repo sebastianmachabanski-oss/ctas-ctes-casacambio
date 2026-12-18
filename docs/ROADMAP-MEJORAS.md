@@ -715,7 +715,7 @@ guardada, así que un faltante deja rastro en vez de depender de que alguien se 
 
 Va atada a 7.1: son la misma función, una sin la otra queda a medias.
 
-### 7.3. Saldo acumulado en cada fila de la grilla — **6 a 8 h**
+### 7.3. Saldo acumulado en cada fila de la grilla — **HECHO 17/12/2026**
 
 Una columna más que muestre cómo iba quedando la caja después de cada movimiento.
 Permite ver en qué fila exacta el saldo se despegó de lo contado, que es la pregunta que
@@ -724,6 +724,19 @@ no se puede contestar hoy.
 El trabajo no es la columna: es que el acumulado dependa del orden y del filtro que tenga
 puesta la grilla, y que siga siendo correcto al paginar. Un acumulado que cambia de
 sentido según cómo se ordene es peor que no tenerlo.
+
+**Hecho el 17/12/2026.** Las tres cosas se resolvieron así:
+
+- **El orden.** La grilla ordena por `fila_sheet` —el orden de la planilla—, y ahí las
+  filas cargadas en la app van todas arriba sin importar su fecha. Acumular sobre eso
+  sumaría diciembre antes que octubre. El botón "Ver saldo" cambia el orden a
+  cronológico; apagado, la grilla queda exactamente como antes.
+- **Los filtros.** El saldo es el de la CAJA y los ignora: filtrando un cliente, un
+  acumulado de solo sus operaciones sería un número que no existe. Como eso hace que el
+  saldo "salte" entre filas consecutivas, con filtros puestos la pantalla lo avisa.
+- **La paginación.** Lo calcula `saldos_acumulados` (migración del 17/12) en el servidor:
+  una suma de toda la historia anterior al rango de la página más el acumulado dentro de
+  ella. No depende de qué página se esté viendo.
 
 ### 7.4. Los precios promedio, visibles en Ganancias — **HECHO 17/12/2026**
 

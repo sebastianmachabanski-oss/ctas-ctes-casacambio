@@ -13,6 +13,8 @@ export const POR_PAGINA = 100
 
 export type ParamsTransacciones = {
   desde?: string; hasta?: string; pagina?: string
+  /** '1' para ver el saldo de caja después de cada movimiento. Ver `saldos` abajo. */
+  saldo?: string
   cli?: string; tipo?: string; op?: string; notas?: string; autor?: string; monto?: string
   propio?: string; externo?: string
 }
@@ -139,7 +141,29 @@ export async function traerTransacciones(
     .from('cuentas_corrientes').select('nombre').eq('activo', true)
   const clientes = unirPadron(delPadron, ((ctas ?? []) as any[]).map(c => c.nombre))
 
+  /**
+   * EL SALDO ACUMULADO OBLIGA A CAMBIAR EL ORDEN (17/12/2026).
+   *
+   * El orden normal es el de la planilla, y ahí las filas cargadas en la app —sin
+   * `fila_sheet`— van todas arriba de todo, cualquiera sea su fecha. Un saldo acumulado
+   * sobre ese orden sumaría movimientos de diciembre antes que los de octubre: el
+   * número existiría pero no sería ningún saldo.
+   *
+   * Así que el modo saldo ordena por fecha. Es el mismo orden —al revés— con el que la
+   * función `saldos_acumulados` suma, y los dos tienen que seguir coincidiendo: si uno
+   * cambia sin el otro, la columna muestra saltos que nunca ocurrieron.
+   */
+  const verSaldo = sp.saldo === '1'
+
   let query = conFiltros('*', { count: 'exact' })
+  if (verSaldo) {
+    query = query
+      .order('fecha', { ascending: false })
+      .order('fila_sheet', { ascending: false, nullsFirst: false })
+      .order('creado_at', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: false })
+  } else {
+    query = query
     // MISMA SECUENCIA QUE LA PLANILLA, dada vuelta: lo más nuevo arriba (25/8/2026).
     //
     // Manda `fila_sheet` —la posición de la fila en la solapa CAJA— y NO la fecha. La
@@ -156,6 +180,7 @@ export async function traerTransacciones(
     // saltarían arriba de toda la planilla aunque ya estén integradas en el Sheet.
     .order('fila_sheet', { ascending: false, nullsFirst: true })
     .order('creado_at', { ascending: false, nullsFirst: false })
+  }
   query = query.range((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA - 1)
 
   // ¿Hay filtro POR COLUMNA? El rango de fechas no cuenta: la pantalla siempre tiene un
@@ -192,9 +217,41 @@ export async function traerTransacciones(
   const total = count ?? movimientos.length
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA))
 
+  /**
+   * EL SALDO DE CAJA DESPUÉS DE CADA MOVIMIENTO DE ESTA PÁGINA.
+   *
+   * Se pide solo para el rango de fechas que la página realmente muestra, no para todo
+   * el período: cien filas suelen caer en pocos días, y la función ya suma por su cuenta
+   * toda la historia anterior a ese rango. Pedirlo para "Todo" traería decenas de miles
+   * de filas para usar cien.
+   *
+   * Ignora los filtros a propósito: es el saldo de la CAJA. Filtrando un cliente, un
+   * acumulado que solo sumara sus operaciones sería un número que no existe en ningún
+   * lado. Por eso la función recibe fechas y no la lista de ids.
+   *
+   * Si el RPC todavía no está en esta base, se devuelve el mapa vacío y la grilla
+   * muestra un guion: una pantalla sin la columna es mejor que una pantalla rota.
+   */
+  const saldos: Record<string, { pesos: number; dolares: number }> = {}
+  if (verSaldo && movimientos.length) {
+    const fechas = movimientos.map(m => String(m.fecha)).sort()
+    const { data: acum } = await (supabase as any).rpc('saldos_acumulados', {
+      p_desde: fechas[0], p_hasta: fechas[fechas.length - 1],
+    })
+    for (const f of ((acum ?? []) as any[])) {
+      saldos[String(f.id)] = {
+        pesos: Number(f.saldo_pesos) || 0,
+        dolares: Number(f.saldo_dolares) || 0,
+      }
+    }
+  }
+
   return {
     error,
     movimientos,
+    /** Saldo de caja después de cada movimiento, por id. Vacío si no se pidió. */
+    saldos,
+    verSaldo,
     clientes,
     clientesSel,
     totales,

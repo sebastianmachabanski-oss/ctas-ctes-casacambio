@@ -84,10 +84,21 @@ type Filtros = { cli: string; tipo: string; op: string; notas: string; autor: st
 type Totales = { pesos: number; dolares: number }
 
 /** Los parámetros que este listado maneja en la URL. Lo demás no se toca al navegar. */
-const MIOS = ['desde', 'hasta', 'pagina', 'cli', 'tipo', 'op', 'notas', 'autor', 'monto', 'propio', 'externo'] as const
+const MIOS = ['desde', 'hasta', 'pagina', 'cli', 'tipo', 'op', 'notas', 'autor', 'monto', 'propio', 'externo', 'saldo'] as const
 
-export default function TransaccionesView({ movimientos, puedeEditar, desde, hasta, total, pagina, totalPaginas, filtros, totales, hayFiltro, clientes, clientesSel, ruta = '/dashboard/inicio', pref = 't' }: {
+export default function TransaccionesView({ movimientos, saldos = {}, verSaldo = false, puedeEditar, desde, hasta, total, pagina, totalPaginas, filtros, totales, hayFiltro, clientes, clientesSel, ruta = '/dashboard/inicio', pref = 't' }: {
   movimientos: Mov[]; puedeEditar: boolean; desde: string; hasta: string
+  /**
+   * Saldo de CAJA después de cada movimiento, por id (17/12/2026).
+   *
+   * Lo calcula `saldos_acumulados` sobre toda la historia, no sobre las filas visibles:
+   * filtrando un cliente, un acumulado de sus operaciones sería un número que no existe
+   * en ningún lado. Por eso puede "saltar" entre dos filas consecutivas de la pantalla
+   * —en el medio hubo movimientos que el filtro esconde— y por eso la columna avisa.
+   */
+  saldos?: Record<string, { pesos: number; dolares: number }>
+  /** Si la grilla está en modo saldo: ordenada por fecha y con las dos columnas. */
+  verSaldo?: boolean
   total: number; pagina: number; totalPaginas: number; filtros: Filtros; totales: Totales
   /**
    * Si hay algún filtro POR COLUMNA aplicado (lo calcula el servidor, en
@@ -189,7 +200,7 @@ export default function TransaccionesView({ movimientos, puedeEditar, desde, has
   const filtrados = movimientos
 
   // Navegación: rango de fechas, filtros por columna y paginación, todo en la URL.
-  function navegar(p: number, d1v = d1, d2v = d2, f: Partial<Filtros> = {}) {
+  function navegar(p: number, d1v = d1, d2v = d2, f: Partial<Filtros> = {}, verSaldoAhora = verSaldo) {
     const actuales: Filtros = {
       cli: cliSel.join('|'), tipo: fTipo, op: fOp, notas: fNotas, autor: fAutor, monto: fMin,
       propio: fPropio, externo: fExterno, ...f,
@@ -203,6 +214,11 @@ export default function TransaccionesView({ movimientos, puedeEditar, desde, has
     if (d2v) params.set(pref + 'hasta', d2v)
     for (const [k, v] of Object.entries(actuales)) if (v) params.set(pref + k, v)
     if (p > 1) params.set(pref + 'pagina', String(p))
+    // El modo saldo no es un filtro —no achica el resultado, cambia el orden y agrega
+    // dos columnas—, así que no viaja en `Filtros`. Pero sí tiene que sobrevivir a
+    // cualquier navegación: perderlo al cambiar de página sería perder lo que se estaba
+    // mirando justo cuando se está siguiendo un saldo hacia atrás.
+    if (verSaldoAhora) params.set(pref + 'saldo', '1')
     const qs = params.toString()
     empezarBusqueda(() => router.replace(ruta + (qs ? '?' + qs : '')))
   }
@@ -219,6 +235,13 @@ export default function TransaccionesView({ movimientos, puedeEditar, desde, has
   }, [fNotas, fAutor, fMin])
   const buscar = () => navegar(1)  // cambiar el rango vuelve a la página 1
 
+  /**
+   * Prende y apaga la columna de saldo. Vuelve a la página 1 a propósito: el modo saldo
+   * ordena por FECHA y el normal por el orden de la planilla, así que la página 7 de uno
+   * no tiene nada que ver con la página 7 del otro.
+   */
+  const alternarSaldo = () => navegar(1, d1, d2, {}, !verSaldo)
+
   // Quita solo el rango de fechas y conserva los filtros por columna: casi siempre lo que
   // se quiere es ampliar la búsqueda del cliente ya elegido a todo el historial.
   function limpiarFechas() {
@@ -228,10 +251,26 @@ export default function TransaccionesView({ movimientos, puedeEditar, desde, has
 
   // Fecha, Op, Tipo, Cliente, Operación, Cot., Monto, (2 fijas más) y Notas, más una
   // columna de importe por moneda con saldo y la de acciones si puede editar.
-  const ncols = 11 + cols.length + (puedeEditar ? 1 : 0)
+  // Las dos del saldo cuentan: con el número viejo, la fila de "sin movimientos" dejaba
+  // dos celdas sueltas a la derecha. Es el mismo descuido que ya apareció en la tabla de
+  // Origen el 17/12/2026 — al sumar columnas hay que buscar los colSpan.
+  const ncols = 11 + cols.length + (puedeEditar ? 1 : 0) + (verSaldo ? 2 : 0)
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
+      {/* EL SALDO IGNORA LOS FILTROS, Y HAY QUE DECIRLO.
+          Es el saldo de la CAJA: suma todos los movimientos, también los que el filtro
+          esconde. Entonces dos filas seguidas pueden mostrar saldos que no se llevan por
+          lo que mueve la de arriba — en el medio hubo movimientos que no se ven. Sin este
+          aviso, eso se lee como un error del sistema. */}
+      {verSaldo && hayFiltro && (
+        <div className="card" style={{ padding: '10px 14px', fontSize: 12.5, lineHeight: 1.5, borderLeft: '3px solid var(--warn-ink)' }}>
+          El saldo es el de la <b>caja entera</b>, no el de las filas filtradas: entre dos
+          renglones puede haber movimientos que el filtro esconde, y por eso el saldo
+          salta. Para seguirlo de corrido, quitá los filtros por columna.
+        </div>
+      )}
+
       {/* Rango de fechas (compacto) + totales del resultado filtrado */}
       <div className="card" style={{ padding: '7px 12px' }}>
         <div className="tx-bar">
@@ -272,6 +311,18 @@ export default function TransaccionesView({ movimientos, puedeEditar, desde, has
                 aria-label="Quitar el rango de fechas"
                 title="Quitar el rango de fechas y ver todo el historial">✕</button>
             )}
+            {/* EL SALDO DE CAJA (17/12/2026). No es un filtro y por eso no va en la fila
+                de filtros: cambia el ORDEN de la grilla y agrega dos columnas. */}
+            <button
+              className={`chip ${verSaldo ? 'on' : ''}`}
+              onClick={alternarSaldo}
+              aria-pressed={verSaldo}
+              style={{ fontSize: 12, whiteSpace: 'nowrap' }}
+              title={verSaldo
+                ? 'Volver al orden de siempre y ocultar las columnas de saldo'
+                : 'Ver cuánto quedó en la caja después de cada movimiento. Ordena por fecha.'}>
+              {verSaldo ? '✓ Saldo' : 'Ver saldo'}
+            </button>
             </span>
           </div>
 
@@ -364,6 +415,11 @@ export default function TransaccionesView({ movimientos, puedeEditar, desde, has
                     para no empujar la tabla a scroll horizontal. */}
                 <th style={{ textAlign: 'left' }}>Notas</th>
                 {cols.map(c => <th key={c.key as string}>Imp. {c.sym}</th>)}
+                {/* EL SALDO DE CAJA DESPUÉS DE CADA MOVIMIENTO (17/12/2026).
+                    Va al final de los importes y antes de "Registró": se lee de corrido
+                    con lo que mueve la fila, que es la comparación que importa. */}
+                {verSaldo && <th title="Cuánto quedó en la caja de pesos después de este movimiento, contando toda la historia anterior. No depende de los filtros.">Saldo $</th>}
+                {verSaldo && <th title="Cuánto quedó en la caja de dólares después de este movimiento, contando toda la historia anterior. No depende de los filtros.">Saldo US$</th>}
                 <th style={{ textAlign: 'left' }} title="Quién cargó la transacción. Las operaciones anteriores a la puesta en marcha del sistema figuran como carga inicial.">Registró</th>
                 {puedeEditar && <th></th>}
               </tr>
@@ -419,6 +475,8 @@ export default function TransaccionesView({ movimientos, puedeEditar, desde, has
                     onChange={e => setFNotas(e.target.value)} style={{ width: 120, minWidth: 0 }} />
                 </th>
                 {cols.map(c => <th key={c.key as string}></th>)}
+                {verSaldo && <th></th>}
+                {verSaldo && <th></th>}
                 <th style={{ textAlign: 'left' }}>
                   <input className="srch" placeholder="usuario" value={fAutor}
                     onChange={e => setFAutor(e.target.value)} style={{ width: 110, minWidth: 0 }} />
@@ -473,6 +531,21 @@ export default function TransaccionesView({ movimientos, puedeEditar, desde, has
                     const v = num(m[c.key])
                     return <td key={c.key as string}>{v ? <span className={`imp ${v > 0 ? 'p' : 'n'}`}>{money(v)}</span> : <span className="zero">—</span>}</td>
                   })}
+                  {verSaldo && (() => {
+                    const sal = saldos[String(m.id)]
+                    // Sin dato es un guion y no un cero: cero es un saldo posible, y
+                    // mostrarlo cuando en realidad no se pudo calcular sería inventar.
+                    return (
+                      <>
+                        <td className="num" style={{ whiteSpace: 'nowrap', fontWeight: 650 }}>
+                          {sal ? money(sal.pesos) : <span className="zero">—</span>}
+                        </td>
+                        <td className="num" style={{ whiteSpace: 'nowrap', fontWeight: 650 }}>
+                          {sal ? money(sal.dolares) : <span className="zero">—</span>}
+                        </td>
+                      </>
+                    )
+                  })()}
                   <td style={{ textAlign: 'left', whiteSpace: 'nowrap', fontSize: 12 }}>
                     {esCargaInicial(m.creado_por) ? (
                       <span style={{ color: 'var(--muted)', fontStyle: 'italic' }} title="Operación anterior a la puesta en marcha del sistema: no la cargó ningún usuario.">carga inicial</span>

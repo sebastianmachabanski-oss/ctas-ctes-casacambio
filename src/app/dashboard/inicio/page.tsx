@@ -63,7 +63,7 @@ export default async function InicioPage({
     p?: string; desde?: string; hasta?: string
     tdesde?: string; thasta?: string; tpagina?: string
     tcli?: string; ttipo?: string; top?: string; tnotas?: string; tautor?: string; tmonto?: string
-    tpropio?: string; texterno?: string
+    tpropio?: string; texterno?: string; tsaldo?: string
   }
 }) {
   const supabase = await createClient()
@@ -109,6 +109,7 @@ export default async function InicioPage({
     cli: searchParams.tcli, tipo: searchParams.ttipo, op: searchParams.top,
     notas: searchParams.tnotas, autor: searchParams.tautor, monto: searchParams.tmonto,
     propio: searchParams.tpropio, externo: searchParams.texterno,
+    saldo: searchParams.tsaldo,
   })
 
   // "Saldo en caja" = valor en la moneda (el número grande de la tarjeta, del período
@@ -158,6 +159,8 @@ export default async function InicioPage({
             clientes={tx.clientes}
             clientesSel={tx.clientesSel}
             movimientos={tx.movimientos}
+            saldos={tx.saldos}
+            verSaldo={tx.verSaldo}
             puedeEditar={esAdmin(profile.rol)}
             desde={tx.desde}
             hasta={tx.hasta}
