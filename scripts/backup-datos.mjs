@@ -25,10 +25,21 @@ import { fileURLToPath } from 'node:url'
 
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-// Todas las tablas de `public`. Si se agrega una tabla nueva, sumarla acá.
+/**
+ * Todas las tablas de `public`. Si se agrega una tabla nueva, sumarla acá.
+ *
+ * ESTO SE OLVIDA, Y NO AVISA (17/12/2026). `cheques`, `cheques_eventos` y
+ * `cotizaciones_mercado` nacieron en noviembre y no se agregaron acá: durante un mes el
+ * backup corrió en verde y dejó afuera la cartera entera. Un backup incompleto es peor
+ * que no tener backup, porque nadie desconfía de él hasta que hace falta.
+ *
+ * La lista se compara contra el esquema en `validar-backup.mts`, que corre con
+ * `npm run verificar`: si aparece una tabla nueva y no está acá, falla antes del push.
+ */
 const TABLAS = [
   'profiles', 'cuentas_corrientes', 'tipos_operacion', 'clientes',
   'app_config', 'sync_state', 'diario', 'movimientos_caja', 'auditoria',
+  'cheques', 'cheques_eventos', 'cotizaciones_mercado',
 ]
 
 const LOTE = 1000   // Postgrest corta en 1.000 filas por pedido: hay que paginar SIEMPRE.
