@@ -90,12 +90,13 @@ export default function TableroInicio({ kpis, periodo, rDesde, rHasta, ultimoArq
             <button key={lbl} className={`chip ${!esRango && !rangoOpen && periodo === id ? 'on' : ''}`} onClick={() => elegirPeriodo(id)}>{lbl}</button>
           ))}
           <button className={`chip ${esRango || rangoOpen ? 'on' : ''}`} onClick={() => setRangoOpen(true)}>Rango…</button>
-          {/* Cerrar la caja. Va acá —pegado a los saldos y no en el menú— porque es lo que
-              se hace mirando estos mismos números. El rótulo dice cuándo fue la última vez:
-              sin eso, la pregunta "¿ya se hizo la caja hoy?" se contesta preguntando. */}
+          {/* El arqueo. Va acá —pegado a los saldos y no en el menú— porque es lo que se
+              hace mirando estos mismos números. El rótulo de abajo dice cuándo fue la
+              última vez: sin eso, la pregunta "¿ya se hizo la caja hoy?" se contesta
+              preguntando. */}
           <button className="chip" onClick={() => setArqueoAbierto(true)}
             title="Contar lo que hay en el cajón y dejarlo registrado">
-            Cerrar la caja
+            Realizar Arqueo de Caja
           </button>
           {rangoOpen && (
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>

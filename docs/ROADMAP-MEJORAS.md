@@ -740,6 +740,30 @@ Va atada a 7.1: son la misma función, una sin la otra queda a medias.
   cómo cerró y, si hubo, la diferencia por moneda.
 - Las dos tablas entraron al backup diario y a `BOOTSTRAP.sql`.
 
+**Lo que faltaba, y es el caso normal** (18/12/2026, al verlo funcionando):
+
+El panel tenía dos botones —"Guardar arqueo" y "Guardar sin detalle"— y eso suponía que
+el operador cuenta todo o no cuenta nada. El caso real es el del medio: los pesos y los
+dólares se cuentan todos los días, y los euros y los reales casi no se mueven. Quien
+contaba pesos y dólares y después tocaba "Guardar sin detalle" **perdía lo contado**, sin
+ningún aviso.
+
+Ahora hay **un solo botón**. Si quedó alguna moneda vacía, el panel pregunta antes de
+guardar, y las dos respuestas se guardan distinto:
+
+| Respuesta | Qué queda registrado |
+|---|---|
+| *Las revisé, están bien* | El operador las da por buenas. Cuenta como control: el arqueo puede cuadrar. |
+| *No las conté* | Nadie las miró. El arqueo queda **parcial**. |
+
+Esa diferencia es el sentido de la función: un arqueo que dijera "la caja cuadra" sin que
+nadie haya mirado los euros mandaría a buscar un descuadre de euros desde una fecha en la
+que no se verificó nada. Lo contado se guarda igual en los dos casos.
+
+El estado `parcial` lo agrega `migrations/2026-12-18_arqueo_parcial.sql`. Y el servidor
+toma `sin_contar` como default: dar una moneda por buena es una afirmación del operador, y
+una afirmación que nadie hizo no se inventa.
+
 Falta, si alguna vez se pide: una pantalla con el historial de arqueos. Hoy se ven desde
 Auditoría filtrando por la acción `arqueo`.
 
