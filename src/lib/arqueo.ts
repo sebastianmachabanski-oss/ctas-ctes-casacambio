@@ -55,10 +55,11 @@ export type MonedaContada = {
   /** Lo que dice el sistema que debería haber EN CAJA (total menos la calle). */
   saldoSistema: number
   /**
-   * Lo contado, o `null` si se dio por buena sin contar.
+   * Lo contado, o `null` si la moneda se dio por buena sin contarla.
    *
    * `null` NO es cero: cero es un saldo contado —la caja de euros está vacía— y null es
-   * "no lo medí". Guardar uno por el otro inventaría una diferencia que nadie observó.
+   * "no la conté, pero está bien". Guardar uno por el otro inventaría una diferencia que
+   * nadie observó.
    */
   saldoContado: number | null
   /** El conteo por denominación, o `null` si se cerró sin detalle. */
@@ -83,53 +84,33 @@ export function diferenciaDe(m: MonedaContada): number | null {
   return Math.round((m.saldoContado - m.saldoSistema) * 100) / 100
 }
 
-export type EstadoArqueo = 'cuadra' | 'con_diferencia' | 'sin_detalle' | 'parcial'
-
-/**
- * Qué se hizo con las monedas que quedaron sin contar.
- *
- * ── POR QUÉ HAY QUE PREGUNTARLO ───────────────────────────────────────────
- * En esta casa los pesos y los dólares se cuentan todos los días; los euros y los reales
- * casi no se mueven, y cargarlos es trabajo de más para un importe que no mueve la aguja.
- * Entonces lo normal NO es "conté todo" ni "no conté nada": es "conté lo que importa".
- *
- * Esas monedas pueden quedar de dos formas, y la diferencia es el sentido entero del
- * arqueo:
- *
- *   'conformes'   el operador las revisó por fuera y dice que están bien. Es una
- *                 afirmación suya: cuenta como control aunque no haya conteo cargado.
- *   'sin_contar'  nadie las miró. NO hay control sobre ellas, y el arqueo queda parcial.
- *
- * Confundirlas es justamente lo que se quiere evitar: un arqueo que dice "la caja cuadra"
- * cuando nadie miró los euros manda a buscar un descuadre de euros a partir de una fecha
- * en la que no se había verificado nada.
- */
-export type RestoDelArqueo = 'conformes' | 'sin_contar'
+export type EstadoArqueo = 'cuadra' | 'con_diferencia' | 'sin_detalle'
 
 /**
  * Cómo cerró el arqueo.
  *
- * El orden de las preguntas importa:
+ * ── UN ARQUEO SE CIERRA ENTERO O NO SE HACE (18/12/2026) ──────────────────
+ * No existe el arqueo a medias. Hubo una versión con un estado `parcial` —algunas monedas
+ * contadas y otras sin mirar— y se descartó por pedido del usuario: un control que dice
+ * "verifiqué una parte" obliga a averiguar cuál cada vez que se lo consulta, y esa
+ * averiguación es justamente el trabajo que el arqueo venía a evitar.
  *
- * 1. Una diferencia manda sobre todo lo demás. Una sola moneda descuadrada hace que el
- *    arqueo no cuadre aunque el resto esté perfecto, y si se preguntara primero por otra
- *    cosa, un arqueo con los pesos mal y los euros sin contar saldría con una etiqueta
- *    tibia y la diferencia quedaría escondida detrás.
- * 2. Después, si quedó algo sin verificar: `parcial`. Vale menos que un arqueo completo y
- *    tiene que decirlo, porque de eso depende desde dónde se revisa cuando algo falta.
- * 3. `sin_detalle` es el caso en que no se contó nada pero el operador dio la caja por
- *    buena: hizo la cuenta por fuera y coincide.
+ * Entonces toda moneda queda resuelta de una de dos formas, y la pantalla no deja guardar
+ * sin resolverlas todas:
+ *
+ *   con conteo        `saldoContado` tiene un número y la diferencia se calcula
+ *   dada por buena    `saldoContado` en null: el operador la revisó por fuera y
+ *                     dice que está bien
+ *
+ * ── EL ORDEN DE LAS PREGUNTAS ─────────────────────────────────────────────
+ * Primero si hay alguna diferencia, porque una sola moneda descuadrada hace que el arqueo
+ * entero no cuadre aunque el resto esté perfecto. Si se preguntara primero por el detalle,
+ * un arqueo con los pesos mal y los dólares dados por buenos saldría como "sin conteo" y
+ * la diferencia quedaría escondida detrás de una etiqueta tibia.
  */
-export function estadoDeArqueo(
-  monedas: MonedaContada[],
-  resto: RestoDelArqueo = 'sin_contar',
-): EstadoArqueo {
+export function estadoDeArqueo(monedas: MonedaContada[]): EstadoArqueo {
   const contadas = monedas.filter(m => m.saldoContado !== null)
   if (contadas.some(m => (diferenciaDe(m) ?? 0) !== 0)) return 'con_diferencia'
-
-  const sinVerificar = monedas.length - contadas.length
-  if (sinVerificar > 0 && resto === 'sin_contar') return 'parcial'
-
   if (contadas.length === 0) return 'sin_detalle'
   return 'cuadra'
 }
@@ -138,7 +119,6 @@ export function estadoDeArqueo(
 export function describirArqueo(estado: EstadoArqueo): string {
   if (estado === 'cuadra') return 'La caja cuadra'
   if (estado === 'con_diferencia') return 'Hay diferencia'
-  if (estado === 'parcial') return 'Arqueo parcial'
   return 'Está bien, sin conteo'
 }
 
@@ -247,6 +227,5 @@ export function horaArgentina(momento: string): string {
 
 /** El color de la etiqueta según cómo cerró. La diferencia tiene que saltar a la vista. */
 export const TAG_ARQUEO: Record<string, string> = {
-  cuadra: 'tag-green', con_diferencia: 'tag-orange',
-  sin_detalle: 'tag-gray', parcial: 'tag-gray',
+  cuadra: 'tag-green', con_diferencia: 'tag-orange', sin_detalle: 'tag-gray',
 }

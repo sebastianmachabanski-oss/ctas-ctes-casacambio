@@ -4,17 +4,17 @@ import { esStaff } from '@/lib/roles'
 import { registrarAuditoria } from '@/lib/auditoria'
 import {
   MONEDAS_ARQUEO, SIMBOLO_ARQUEO, estadoDeArqueo, diferenciaDe, describirArqueo,
-  conteoCoherente, sumaDelConteo,
-  type MonedaArqueo, type MonedaContada, type RestoDelArqueo,
+  conteoCoherente, sumaDelConteo, type MonedaArqueo, type MonedaContada,
 } from '@/lib/arqueo'
 
 /**
  * Registrar un arqueo de caja.
  *
- * ── LO QUE NO SE CONTÓ NO SE DA POR BUENO SOLO ─────────────────────────────
- * El cuerpo trae `resto`: qué hacer con las monedas que quedaron sin conteo. Sin ese
- * dato, quedan como NO verificadas y el arqueo sale `parcial`. Darlas por buenas es una
- * afirmación del operador —"las revisé, están bien"— y acá no se supone.
+ * ── NO EXISTE EL ARQUEO A MEDIAS ───────────────────────────────────────────
+ * Una moneda sin conteo significa que el operador la dio por buena: la revisó por fuera y
+ * dice que está bien. No hay un tercer caso "no la miré" — se probó y se descartó: o se
+ * cierra el arqueo en el momento, o no se hace. La pantalla pregunta antes de guardar
+ * justamente para que ese campo vacío sea una respuesta y no un olvido.
  *
  * ── QUIÉN PUEDE ────────────────────────────────────────────────────────────
  * Cualquiera del staff. Contar la caja es trabajo del mostrador, y exigir un
@@ -107,15 +107,6 @@ export async function POST(request: Request) {
     ? body.fecha
     : new Date().toISOString().slice(0, 10)
 
-  /**
-   * Qué se hizo con las monedas que quedaron sin contar. Lo pregunta el panel al guardar.
-   *
-   * El default es el conservador: sin una respuesta explícita, lo que no se contó queda
-   * como NO verificado. Dar por buena una moneda es una afirmación del operador, y una
-   * afirmación que nadie hizo no se inventa acá.
-   */
-  const resto: RestoDelArqueo = body?.resto === 'conformes' ? 'conformes' : 'sin_contar'
-
   const saldos = await saldosEnCaja(supabase)
   if ('error' in saldos) {
     return NextResponse.json({
@@ -159,7 +150,7 @@ export async function POST(request: Request) {
     }, { status: 400 })
   }
 
-  const estado = estadoDeArqueo(monedas, resto)
+  const estado = estadoDeArqueo(monedas)
 
   // ── Se guarda ────────────────────────────────────────────────────────────
   const { data: arq, error: errArq } = await (supabase as any)
@@ -205,9 +196,9 @@ export async function POST(request: Request) {
       return `${SIMBOLO_ARQUEO[m.moneda]} ${d > 0 ? '+' : ''}${d.toLocaleString('es-AR')}`
     })
   const contadas = monedas.filter(m => m.saldoContado !== null).length
-  const sinVerificar = resto === 'sin_contar'
-    ? monedas.filter(m => m.saldoContado === null).map(m => m.moneda.toLowerCase())
-    : []
+  // Las que se dieron por buenas sin contar se nombran: en Auditoría importa saber qué se
+  // verificó contando y qué se tomó por la palabra del operador.
+  const porBuenas = monedas.filter(m => m.saldoContado === null).map(m => m.moneda.toLowerCase())
 
   await registrarAuditoria(supabase, {
     accion: 'arqueo',
@@ -218,13 +209,12 @@ export async function POST(request: Request) {
     resumen: `${describirArqueo(estado)} · caja del ${fecha}`
       + (contadas ? ` · ${contadas} moneda${contadas > 1 ? 's' : ''} contada${contadas > 1 ? 's' : ''}` : '')
       + (conDiferencia.length ? ` · diferencia ${conDiferencia.join(', ')}` : '')
-      + (sinVerificar.length ? ` · sin verificar: ${sinVerificar.join(', ')}` : '')
+      + (porBuenas.length ? ` · dadas por buenas sin contar: ${porBuenas.join(', ')}` : '')
       + (notas ? ` · ${notas}` : ''),
     datosDespues: {
       arqueo_id: arq.id,
       fecha,
       estado,
-      resto,
       monedas: monedas.map(m => ({
         moneda: m.moneda,
         sistema: m.saldoSistema,
