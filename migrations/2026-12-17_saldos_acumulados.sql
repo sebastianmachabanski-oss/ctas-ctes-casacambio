@@ -26,6 +26,20 @@
 -- después cuándo se cargó, y `id` para desempatar — sin ese último, dos filas idénticas
 -- del mismo día podrían ordenarse distinto en dos consultas y el saldo bailaría.
 --
+-- SOLO LA CAJA, NO LA CUENTA CORRIENTE (corregido el 18/12/2026)
+-- La primera versión sumaba las dos patas —`pesos + cc_pesos`— y el número no coincidía
+-- con ninguna tarjeta de Inicio, que separa "Total pesos" de "Cta cte" como lo hace toda
+-- la app. Un saldo que no se puede contrastar contra nada es un saldo en el que no se
+-- puede confiar.
+--
+-- Ahora suma solo la columna de caja, así que con el período en "Todo" la última fila
+-- tiene que dar exactamente "Total pesos" y "Total dólares" de las tarjetas. Esa es la
+-- comprobación que cualquiera puede hacer en diez segundos, y por eso importa.
+--
+-- Lo que sigue sin coincidir, y está bien: "Saldo en caja" de la tarjeta resta el dinero
+-- en la calle. Esta columna no lo resta — dice cuánto pasó por la caja, no cuánto queda
+-- adentro del cajón.
+--
 -- IGNORA LOS FILTROS A PROPÓSITO
 -- Es el saldo de la CAJA, no el de las filas que se están mirando. Filtrar por un
 -- cliente y ver un acumulado que solo suma sus operaciones sería un número que no existe
@@ -44,17 +58,15 @@ stable
 as $$
   with antes as (
     select
-      coalesce(sum(coalesce(pesos, 0) + coalesce(cc_pesos, 0)), 0)     as pesos,
-      coalesce(sum(coalesce(dolares, 0) + coalesce(cc_dolares, 0)), 0) as dolares
+      coalesce(sum(coalesce(pesos, 0)), 0)   as pesos,
+      coalesce(sum(coalesce(dolares, 0)), 0) as dolares
     from public.movimientos_caja
     where fecha < p_desde
   )
   select
     m.id,
-    (select pesos from antes)
-      + sum(coalesce(m.pesos, 0) + coalesce(m.cc_pesos, 0)) over w,
-    (select dolares from antes)
-      + sum(coalesce(m.dolares, 0) + coalesce(m.cc_dolares, 0)) over w
+    (select pesos from antes)   + sum(coalesce(m.pesos, 0))   over w,
+    (select dolares from antes) + sum(coalesce(m.dolares, 0)) over w
   from public.movimientos_caja m
   where m.fecha >= p_desde and m.fecha <= p_hasta
   window w as (
@@ -64,7 +76,7 @@ as $$
 $$;
 
 comment on function public.saldos_acumulados(date, date) is
-  'Saldo de caja —pesos y dólares, caja más cuenta corriente— después de cada movimiento '
+  'Saldo de caja —pesos y dólares, SOLO la pata de caja— después de cada movimiento '
   'del rango, contando toda la historia anterior. Lo usa la grilla de Inicio para que se '
   'pueda ver en qué movimiento el saldo se despegó de lo contado. Ignora los filtros de '
   'la pantalla a propósito: es el saldo de la caja, no el de las filas visibles.';

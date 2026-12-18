@@ -91,6 +91,11 @@ export default function TransaccionesView({ movimientos, saldos = {}, verSaldo =
   /**
    * Saldo de CAJA después de cada movimiento, por id (17/12/2026).
    *
+   * SOLO la pata de caja: la cuenta corriente va aparte, como en las tarjetas de Inicio
+   * y como en toda la app. La primera versión sumaba las dos y el número no coincidía
+   * con ninguna tarjeta; con el período en "Todo", la última fila ahora da exactamente
+   * "Total pesos" y "Total dólares" (18/12/2026).
+   *
    * Lo calcula `saldos_acumulados` sobre toda la historia, no sobre las filas visibles:
    * filtrando un cliente, un acumulado de sus operaciones sería un número que no existe
    * en ningún lado. Por eso puede "saltar" entre dos filas consecutivas de la pantalla
@@ -418,8 +423,8 @@ export default function TransaccionesView({ movimientos, saldos = {}, verSaldo =
                 {/* EL SALDO DE CAJA DESPUÉS DE CADA MOVIMIENTO (17/12/2026).
                     Va al final de los importes y antes de "Registró": se lee de corrido
                     con lo que mueve la fila, que es la comparación que importa. */}
-                {verSaldo && <th title="Cuánto quedó en la caja de pesos después de este movimiento, contando toda la historia anterior. No depende de los filtros.">Saldo $</th>}
-                {verSaldo && <th title="Cuánto quedó en la caja de dólares después de este movimiento, contando toda la historia anterior. No depende de los filtros.">Saldo US$</th>}
+                {verSaldo && <th title="Cuánto pasó por la caja de pesos hasta este movimiento, contando toda la historia anterior. Solo la caja: la cuenta corriente va aparte, como en las tarjetas de arriba. No depende de los filtros.">Saldo $</th>}
+                {verSaldo && <th title="Cuánto pasó por la caja de dólares hasta este movimiento, contando toda la historia anterior. Solo la caja: la cuenta corriente va aparte, como en las tarjetas de arriba. No depende de los filtros.">Saldo US$</th>}
                 <th style={{ textAlign: 'left' }} title="Quién cargó la transacción. Las operaciones anteriores a la puesta en marcha del sistema figuran como carga inicial.">Registró</th>
                 {puedeEditar && <th></th>}
               </tr>
