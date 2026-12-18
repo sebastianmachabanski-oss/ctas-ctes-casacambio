@@ -1,0 +1,64 @@
+name: Backup diario de la base
+
+# POR QUÉ ESTE WORKFLOW (17/12/2026)
+#
+# El plan de Supabase es Free: NO hay backups automáticos de ningún tipo. Todo respaldo
+# dependía de que alguien se acordara de correr `scripts/backup-datos.mjs` a mano, y
+# desde agosto no hay registro de que haya pasado.
+#
+# Acá corre solo, todos los días, sin depender de que ninguna máquina esté prendida. Y
+# sobre todo: deja los datos FUERA de Supabase. Un backup que vive adentro del mismo
+# proyecto no sirve para el caso en que el problema sea la cuenta de Supabase.
+#
+# EL DISPARO MANUAL NO ES UN EXTRA, ES LA MITAD DEL PUNTO
+# Antes de correr un SQL que toque producción —una migración, un borrado, un update—,
+# Run workflow deja un backup fresco en diez minutos. Es lo único que cubre el SQL
+# pegado a mano en el editor de Supabase, que ningún script del proyecto puede proteger.
+on:
+  schedule:
+    # 04:17 de Argentina. Madrugada, y en un minuto cualquiera: el cron de GitHub se
+    # atrasa cuando muchos workflows piden la hora en punto, y para un backup diario
+    # unos minutos no importan pero una cola de media hora sí.
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # Solo el cliente de Supabase: el script no usa nada más, y `npm ci` completo
+      # tardaría varios minutos en instalar todo Next para bajar unas tablas.
+      - name: Instalar el cliente de Supabase
+        run: npm install @supabase/supabase-js@2 --no-save
+
+      - name: Bajar los datos
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/backup-datos.mjs backups/del-dia
+
+      # El script ya falla si los conteos no coinciden. Esto cubre lo otro: que haya
+      # escrito algo. Un artifact vacío subido en verde es la peor clase de backup,
+      # porque figura como hecho.
+      - name: Comprobar que bajó algo
+        run: |
+          test -f backups/del-dia/manifiesto.json || { echo "No hay manifiesto"; exit 1; }
+          lineas=$(cat backups/del-dia/*.ndjson | wc -l)
+          echo "Filas respaldadas: $lineas"
+          test "$lineas" -gt 0 || { echo "El backup salió vacío"; exit 1; }
+          echo "--- manifiesto ---"
+          cat backups/del-dia/manifiesto.json
+
+      - name: Guardar
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-${{ github.run_id }}
+          path: backups/del-dia
+          retention-days: 90
+          if-no-files-found: error

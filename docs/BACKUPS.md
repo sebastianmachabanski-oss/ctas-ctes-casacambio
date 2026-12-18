@@ -53,6 +53,72 @@ forma de confirmar que el backup sirve, y conviene descubrir las sorpresas sin a
 
 ---
 
+## Backup automático diario (17/12/2026)
+
+`.github/workflows/backup-diario.yml` corre `backup-datos.mjs` **todos los días a las
+04:17 de Argentina**, sin depender de que ninguna máquina esté prendida, y deja el
+resultado como *artifact* del workflow con 90 días de retención.
+
+Eso resuelve las dos cosas que fallaban: que alguien se acuerde de correrlo, y que el
+respaldo viva fuera de Supabase. Un backup guardado dentro del mismo proyecto no sirve
+justamente para el caso en que el problema sea la cuenta de Supabase.
+
+### Lo que hay que configurar una sola vez
+
+En el repositorio: *Settings → Secrets and variables → Actions → New repository secret*.
+
+| Secret | De dónde sale |
+|---|---|
+| `SUPABASE_URL` | Supabase → Settings → API → Project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API → `service_role` |
+
+Son los de **producción**. Los secrets de GitHub están cifrados y solo se descifran
+dentro del workflow; es el mismo riesgo que ya corre esa clave en el `.env.local` de la
+máquina de trabajo.
+
+### El disparo manual es la mitad del punto
+
+*Actions → Backup diario de la base → Run workflow* deja un backup fresco en unos
+minutos. **Correrlo antes de cualquier SQL que toque producción.**
+
+### Cómo bajar un backup
+
+*Actions → la corrida → Artifacts → backup-…*. Se descarga un zip con un `.ndjson` por
+tabla y el `manifiesto.json`. Para restaurarlo, la sección "Cómo restaurar desde los CSV"
+de más abajo, con `restaurar-datos.mjs`.
+
+## El SQL a mano: lo único que ningún script puede cubrir
+
+Los scripts del proyecto muestran el proyecto y esperan cinco segundos. El SQL pegado en
+el editor de Supabase no tiene nada de eso: se ejecuta apenas se aprieta Run, contra la
+base que esté abierta en esa pestaña.
+
+**Envolverlo en una transacción.** PostgreSQL permite probar y deshacer:
+
+```sql
+begin;
+
+-- acá va el SQL que se quiere correr
+update public.movimientos_caja set ... where ...;
+
+-- y acá, la comprobación: ¿cuántas filas tocó? ¿las que correspondía?
+select count(*) from public.movimientos_caja where ...;
+
+rollback;   -- NADA de lo de arriba quedó aplicado
+```
+
+Se mira el resultado y recién entonces se vuelve a correr todo cambiando `rollback` por
+`commit`. Mientras diga `rollback`, el SQL se puede correr las veces que haga falta sin
+consecuencias.
+
+Dos cosas que conviene saber:
+
+- **Un `delete` sin `where` dentro de una transacción con `rollback` no borra nada**, y
+  muestra cuántas filas habría borrado. Es la forma barata de descubrir que el `where`
+  estaba mal antes de que importe.
+- **No sirve para todo**: `create index concurrently` y algunos comandos de esquema no
+  corren dentro de una transacción. Para esos, el backup previo es la única red.
+
 ## Qué cubre Supabase según el plan
 
 | Plan | Backups automáticos |
@@ -145,6 +211,13 @@ A diferencia de la lista de ocho tablas de arriba, el script respalda **todas** 
 tablas, incluidas `diario` y `movimientos_caja` completas. Hoy son reconstruibles con un
 *full*, pero el día que se retire la planilla dejan de serlo, y así el backup ya las
 cubre sin cambiar nada.
+
+**Las doce tablas, y una regla para que siga siendo así (17/12/2026).** `cheques`,
+`cheques_eventos` y `cotizaciones_mercado` nacieron en noviembre y nadie las agregó a la
+lista: durante un mes el backup corrió en verde y dejó afuera la cartera entera. Un
+backup incompleto es peor que no tener backup, porque nadie desconfía de él hasta que
+hace falta. Ahora `validar-backup.mts` compara la lista contra el esquema y falla antes
+del push, así que una tabla nueva no se puede olvidar.
 
 **Limitación de las dos vías sin `pg_dump`**: no respaldan `auth.users` (las
 credenciales de acceso), solo los perfiles en `public.profiles`. Si se perdiera el

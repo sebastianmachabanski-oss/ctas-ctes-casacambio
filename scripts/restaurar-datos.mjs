@@ -19,9 +19,20 @@ import { fileURLToPath } from 'node:url'
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 // Orden de carga: las tablas referenciadas van primero, para no violar claves foráneas.
+/**
+ * El orden importa: cada tabla se carga después de aquellas a las que apunta.
+ *
+ * `cheques` cuelga de `movimientos_caja` con una clave foránea, y `cheques_eventos` de
+ * `cheques`. Cargarlas antes las rechaza la base entera, y en el medio de una
+ * restauración eso es lo último que se quiere descubrir.
+ *
+ * `cotizaciones_mercado` no depende de nada, pero va al final igual: es la única que se
+ * puede volver a bajar de las fuentes si algo sale mal.
+ */
 const ORDEN = [
   'profiles', 'cuentas_corrientes', 'tipos_operacion', 'clientes',
   'app_config', 'sync_state', 'diario', 'movimientos_caja', 'auditoria',
+  'cheques', 'cheques_eventos', 'cotizaciones_mercado',
 ]
 const LOTE = 500
 
