@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  DENOMINACIONES, MONEDAS_ARQUEO, SIMBOLO_ARQUEO, pistaDeDiferencia, sumaDelConteo,
+  DENOMINACIONES, MONEDAS_ARQUEO, NOMBRE_ARQUEO, SIMBOLO_ARQUEO,
+  pistaDeDiferencia, sumaDelConteo,
   type Conteo, type MonedaArqueo,
 } from '@/lib/arqueo'
 
@@ -52,6 +53,11 @@ export default function PanelArqueo({ abierto, onCerrar }: {
 }) {
   const router = useRouter()
 
+  const [guardando, setGuardando] = useState(false)
+  /** Si está a la vista el pop-up de confirmación de antes de guardar. */
+  const [preguntando, setPreguntando] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
   // La clase del `body` es lo que abre y cierra el cajón. Al desmontar se saca sí o sí:
   // si la pantalla cambia con el panel abierto, la clase quedaría puesta y el próximo
   // drawer aparecería solo.
@@ -65,10 +71,16 @@ export default function PanelArqueo({ abierto, onCerrar }: {
 
   useEffect(() => {
     if (!abierto) return
-    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar() }
+    // Con el pop-up a la vista, Escape lo cierra a él y no al cajón: si cerrara los dos,
+    // una tecla descartaría todo el conteo cargado.
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (preguntando) setPreguntando(false)
+      else onCerrar()
+    }
     window.addEventListener('keydown', onEsc)
     return () => window.removeEventListener('keydown', onEsc)
-  }, [abierto, onCerrar])
+  }, [abierto, preguntando, onCerrar])
 
   /**
    * LOS SALDOS LOS PIDE EL PANEL, NO LOS RECIBE DE LA PANTALLA (18/12/2026).
@@ -97,10 +109,6 @@ export default function PanelArqueo({ abierto, onCerrar }: {
   const [sueltos, setSueltos] = useState<Record<string, string>>({})
   const [abierta, setAbierta] = useState<MonedaArqueo | null>(null)
   const [notas, setNotas] = useState('')
-  const [guardando, setGuardando] = useState(false)
-  /** Si está a la vista la pregunta por las monedas que quedaron sin cargar. */
-  const [preguntando, setPreguntando] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   /** Lo contado de una moneda: la suma de los billetes, o lo escrito a mano. */
   const contadoDe = (m: MonedaArqueo): number | null => {
@@ -127,8 +135,10 @@ export default function PanelArqueo({ abierto, onCerrar }: {
   }, [conteos, sueltos, saldos])
 
   useEffect(() => {
-    if (preguntando && resumen.faltan.length === 0) setPreguntando(false)
-  }, [preguntando, resumen.faltan.length])
+    if (preguntando && resumen.faltan.length === 0 && resumen.conDiferencia.length === 0) {
+      setPreguntando(false)
+    }
+  }, [preguntando, resumen.faltan.length, resumen.conDiferencia.length])
 
   function setBillete(m: MonedaArqueo, valor: number, cantidad: string) {
     const n = Math.max(0, Math.floor(Number(cantidad) || 0))
@@ -143,13 +153,23 @@ export default function PanelArqueo({ abierto, onCerrar }: {
   }
 
   /**
-   * El botón de guardar. Si quedó alguna moneda sin cargar, pregunta antes de guardar en
-   * vez de decidir solo qué significa ese campo vacío.
+   * El botón de guardar. Pide confirmación en los dos casos que conviene mirar dos veces:
+   * una moneda sin cargar —que al guardar pasa a estar dada por buena— y una diferencia.
+   * Si no hay ni una cosa ni la otra, el arqueo cuadra entero y no hay nada que preguntar.
    */
   function intentarGuardar() {
-    if (resumen.faltan.length === 0) { guardar(); return }
+    if (resumen.faltan.length === 0 && resumen.conDiferencia.length === 0) { guardar(); return }
     setPreguntando(true)
   }
+
+  /**
+   * Qué dice el botón que confirma. Nombra lo que se está afirmando en vez de "Aceptar":
+   * dar una moneda por buena o dejar asentada una diferencia son dos cosas distintas, y
+   * un botón que dice lo mismo en los dos casos se aprieta sin leer.
+   */
+  const textoDelBoton = resumen.conDiferencia.length > 0
+    ? (resumen.faltan.length > 0 ? 'Guardar así' : 'Guardar con la diferencia')
+    : `Las revisé, ${resumen.faltan.length > 1 ? 'están' : 'está'} bien`
 
   async function guardar() {
     setGuardando(true); setError(null); setPreguntando(false)
@@ -207,7 +227,7 @@ export default function PanelArqueo({ abierto, onCerrar }: {
             return (
               <div key={f.moneda} className="card param" style={{ marginBottom: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-                  <p className="param-name" style={{ margin: 0 }}>{f.moneda}</p>
+                  <p className="param-name" style={{ margin: 0 }}>{NOMBRE_ARQUEO[f.moneda]}</p>
                   <span style={{ fontSize: 12, color: 'var(--muted)' }}>
                     sistema <b className="num" style={{ color: 'var(--ink)' }}>{sim} {fmt(f.sistema)}</b>
                   </span>
@@ -295,61 +315,80 @@ export default function PanelArqueo({ abierto, onCerrar }: {
             </div>
           )}
 
-          {/* El resumen antes de guardar: lo que va a quedar escrito. Un arqueo no se
-              puede borrar ni editar, así que conviene leerlo una vez. */}
+          {/* Cuánto se lleva cargado. Lo que hay que CONTESTAR —falta una moneda, hay
+              diferencia— ya no vive acá: va en el pop-up de antes de guardar, porque como
+              párrafo al pie de una lista larga se leía como información y no como una
+              pregunta. Acá queda el estado del formulario y nada más. */}
           <div className="card" style={{ padding: '12px 14px', fontSize: 12.5, lineHeight: 1.6, marginBottom: 10 }}>
-            {resumen.conDiferencia.length > 0
-              ? <>Hay diferencia en <b>{resumen.conDiferencia.map(f => f.moneda).join(', ')}</b>. Queda registrada.</>
-              : resumen.contadas === 0
-                ? <>Todavía no cargaste ningún conteo.</>
-                : <>Contaste <b>{resumen.contadas}</b> moneda{resumen.contadas > 1 ? 's' : ''} y <b>cuadra</b>.</>}
+            {resumen.contadas === 0
+              ? <>Todavía no cargaste ningún conteo.</>
+              : <>Contaste <b>{resumen.contadas}</b> de {resumen.filas.length} monedas.</>}
             <div style={{ color: 'var(--muted)', marginTop: 4 }}>
               Un arqueo no se puede borrar ni editar: si quedó mal, se hace otro.
             </div>
           </div>
 
-          {/* LA PREGUNTA POR LO QUE FALTA.
-              Aparece recién al tocar Guardar, y solo si quedó alguna moneda vacía. Va
-              acá adentro y no en un cartel del navegador para poder nombrar las monedas
-              y decir cuánto dice la caja de cada una: sin eso, "faltan algunas" obliga a
-              cerrar el cartel para ir a mirar cuáles. */}
-          {preguntando && (
-            <div className="card" style={{ padding: '14px 16px', marginBottom: 10, borderLeft: '3px solid var(--brand)' }}>
-              <p className="param-name" style={{ margin: '0 0 6px' }}>
-                Falta{resumen.faltan.length > 1 ? 'n' : ''} {resumen.faltan.map(f => f.moneda.toLowerCase()).join(', ')}
-              </p>
-              <p style={{ fontSize: 12.5, color: 'var(--ink-2)', margin: '0 0 4px', lineHeight: 1.6 }}>
-                No cargaste el conteo de {resumen.faltan.length > 1 ? 'esas monedas' : 'esa moneda'}. La caja dice que
-                {' '}{resumen.faltan.map(f => `${SIMBOLO_ARQUEO[f.moneda]} ${fmt(f.sistema)}`).join(', ')}.
-                {' '}O las contás, o las das por buenas: el arqueo se guarda cerrado.
-              </p>
-              {/* DOS SALIDAS Y NINGUNA PARA SEGUIR DE LARGO.
-                  No hay un "no las conté": el arqueo se cierra entero o no se hace. */}
-              <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
-                <button className="btn-primary" disabled={guardando} onClick={() => guardar()}>
-                  {guardando ? 'Guardando…' : `Las revisé, ${resumen.faltan.length > 1 ? 'están' : 'está'} bien`}
-                </button>
-                <button className="chip" disabled={guardando} onClick={() => setPreguntando(false)}>
-                  Volver y cargar{resumen.faltan.length > 1 ? 'las' : 'la'}
-                </button>
-              </div>
-              <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: '10px 0 0', lineHeight: 1.5 }}>
-                Lo que ya contaste se guarda igual. {resumen.faltan.length > 1 ? 'Estas monedas quedan' : 'Esta moneda queda'}
-                {' '}registrada{resumen.faltan.length > 1 ? 's' : ''} como revisada{resumen.faltan.length > 1 ? 's' : ''} por
-                fuera, sin conteo.
-              </p>
-            </div>
-          )}
-
-          {!preguntando && (
-            <button className="btn-primary" disabled={guardando} onClick={intentarGuardar}>
-              {guardando ? 'Guardando…' : 'Guardar arqueo'}
-            </button>
-          )}
+          <button className="btn-primary" disabled={guardando} onClick={intentarGuardar}>
+            {guardando ? 'Guardando…' : 'Guardar arqueo'}
+          </button>
           </>
           )}
         </div>
       </aside>
+
+      {/* ── EL POP-UP DE ANTES DE GUARDAR (18/12/2026) ──────────────────────
+          Los dos avisos —falta cargar alguna moneda, hay diferencia— estaban dentro
+          del cajón, debajo de todo, y se leían como un párrafo más en vez de como algo
+          que hay que contestar. Acá aparecen encima, con el cajón intacto atrás: lo
+          que se venía cargando sigue donde estaba si se vuelve.
+
+          Es UNO solo aunque los dos casos se den juntos. Encadenar dos carteles
+          obligaría a dos clics para guardar un arqueo que el operador ya revisó, y el
+          segundo se contesta sin leer. Cada hecho va en su renglón, con su importe. */}
+      {preguntando && (
+        <div className="pop-scrim" role="presentation" onClick={() => setPreguntando(false)}>
+          <div className="pop-card" role="alertdialog" aria-modal="true"
+            aria-label="Confirmar el arqueo" onClick={e => e.stopPropagation()}>
+            <h3>Revisá antes de guardar</h3>
+
+            {resumen.faltan.length > 0 && (
+              <div className="pop-hecho">
+                <b>Sin contar: {resumen.faltan.map(f => NOMBRE_ARQUEO[f.moneda]).join(', ')}.</b>
+                {' '}La caja dice {resumen.faltan.map(f => `${SIMBOLO_ARQUEO[f.moneda]} ${fmt(f.sistema)}`).join(', ')}.
+                {' '}Si guardás así, queda{resumen.faltan.length > 1 ? 'n' : ''} registrada{resumen.faltan.length > 1 ? 's' : ''}
+                {' '}como revisada{resumen.faltan.length > 1 ? 's' : ''} por fuera.
+              </div>
+            )}
+
+            {resumen.conDiferencia.map(f => (
+              <div className="pop-hecho" key={f.moneda}>
+                <b>
+                  {NOMBRE_ARQUEO[f.moneda]}:
+                  {' '}{f.diferencia! > 0 ? 'sobra' : 'falta'} {SIMBOLO_ARQUEO[f.moneda]} {fmt(Math.abs(f.diferencia!))}.
+                </b>
+                {' '}Contaste {SIMBOLO_ARQUEO[f.moneda]} {fmt(f.contado!)} y la caja dice
+                {' '}{SIMBOLO_ARQUEO[f.moneda]} {fmt(f.sistema)}. La diferencia queda registrada.
+              </div>
+            ))}
+
+            {/* El rótulo del botón dice lo que se está afirmando, no "Aceptar": dar una
+                moneda por buena es una afirmación del operador y tiene que leerse. */}
+            <div className="pop-botones">
+              <button className="btn-primary" disabled={guardando} onClick={() => guardar()}>
+                {guardando ? 'Guardando…' : textoDelBoton}
+              </button>
+              <button className="chip" disabled={guardando} onClick={() => setPreguntando(false)}>
+                Volver y revisar
+              </button>
+            </div>
+
+            <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: '12px 0 0', lineHeight: 1.5 }}>
+              Lo que ya contaste se guarda igual. Un arqueo no se puede borrar ni editar:
+              si quedó mal, se hace otro.
+            </p>
+          </div>
+        </div>
+      )}
     </>
   )
 }
