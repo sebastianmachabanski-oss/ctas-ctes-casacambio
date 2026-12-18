@@ -560,3 +560,21 @@ body.cfg-open .cfg-drawer { transform: none; }
 .gn-prosa { max-width: 82ch; }
 .banner { border-radius: 11px; padding: 13px 16px; font-size: 13px; line-height: 1.5; }
 .banner-info { background: var(--wash); border: 1px solid var(--ring); color: var(--ink-2); }
+
+/* ── La marca de caja cerrada dentro del listado de movimientos (18/12/2026) ──
+   Es una fila de la tabla, no una tarjeta flotante: tiene que leerse como parte de la
+   grilla y quedar donde está sin importar el scroll horizontal. El fondo tenue y la línea
+   superior gruesa son lo que la hace parecer un corte y no un movimiento más. */
+.tx-arqueo > td {
+  background: var(--wash);
+  border-top: 2px solid var(--brand);
+  padding: 6px 10px !important;
+  text-align: left !important;
+}
+.tx-arqueo-lbl {
+  display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 12px; font-weight: 600; color: var(--ink);
+}
+.tx-arqueo-nota { font-weight: 400; color: var(--muted); font-size: 11.5px; }
+/* En el teléfono la aclaración se come el renglón; la línea sola ya dice lo suficiente. */
+@media (max-width: 640px) { .tx-arqueo-nota { display: none; } }

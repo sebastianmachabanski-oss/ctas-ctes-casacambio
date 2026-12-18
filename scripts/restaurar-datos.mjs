@@ -33,6 +33,7 @@ const ORDEN = [
   'profiles', 'cuentas_corrientes', 'tipos_operacion', 'clientes',
   'app_config', 'sync_state', 'diario', 'movimientos_caja', 'auditoria',
   'cheques', 'cheques_eventos', 'cotizaciones_mercado',
+  'arqueos', 'arqueos_moneda',
 ]
 const LOTE = 500
 

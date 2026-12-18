@@ -1,11 +1,15 @@
 'use client'
-import { useEffect, useMemo, useState, useTransition } from 'react'
+import { Fragment, useEffect, useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { PLANILLA_ACTIVA } from '@/lib/planilla'
 import FiltroClientes from './FiltroClientes'
 import { SIN_EXTERNA } from '@/lib/consultas/transacciones'
 import { referenciaVisible } from '@/lib/referencia'
+import {
+  describirArqueo, horaArgentina, marcasDeArqueo, TAG_ARQUEO,
+  type ArqueoEnGrilla, type EstadoArqueo,
+} from '@/lib/arqueo'
 
 type Mov = {
   id: string; fecha: string; cliente: string | null; operacion: string; monto: number
@@ -86,7 +90,7 @@ type Totales = { pesos: number; dolares: number }
 /** Los parámetros que este listado maneja en la URL. Lo demás no se toca al navegar. */
 const MIOS = ['desde', 'hasta', 'pagina', 'cli', 'tipo', 'op', 'notas', 'autor', 'monto', 'propio', 'externo', 'saldo'] as const
 
-export default function TransaccionesView({ movimientos, saldos = {}, verSaldo = false, puedeEditar, desde, hasta, total, pagina, totalPaginas, filtros, totales, hayFiltro, clientes, clientesSel, ruta = '/dashboard/inicio', pref = 't' }: {
+export default function TransaccionesView({ movimientos, saldos = {}, verSaldo = false, arqueos = [], puedeEditar, desde, hasta, total, pagina, totalPaginas, filtros, totales, hayFiltro, clientes, clientesSel, ruta = '/dashboard/inicio', pref = 't' }: {
   movimientos: Mov[]; puedeEditar: boolean; desde: string; hasta: string
   /**
    * Saldo de CAJA después de cada movimiento, por id (17/12/2026).
@@ -104,6 +108,11 @@ export default function TransaccionesView({ movimientos, saldos = {}, verSaldo =
   saldos?: Record<string, { pesos: number; dolares: number }>
   /** Si la grilla está en modo saldo: ordenada por fecha y con las dos columnas. */
   verSaldo?: boolean
+  /**
+   * Los arqueos recientes, para marcar en la grilla hasta dónde está la caja cerrada
+   * (pedido del 18/12/2026: "revisar movimientos para atrás desde un lugar de éxito").
+   */
+  arqueos?: ArqueoEnGrilla[]
   total: number; pagina: number; totalPaginas: number; filtros: Filtros; totales: Totales
   /**
    * Si hay algún filtro POR COLUMNA aplicado (lo calcula el servidor, en
@@ -260,6 +269,11 @@ export default function TransaccionesView({ movimientos, saldos = {}, verSaldo =
   // dos celdas sueltas a la derecha. Es el mismo descuido que ya apareció en la tabla de
   // Origen el 17/12/2026 — al sumar columnas hay que buscar los colSpan.
   const ncols = 11 + cols.length + (puedeEditar ? 1 : 0) + (verSaldo ? 2 : 0)
+
+  // Dónde cae cada marca de caja cerrada dentro de las filas a la vista. Se recalcula
+  // cuando cambian las filas: con otro filtro, otra página u otro orden, las posiciones
+  // son otras.
+  const marcas = useMemo(() => marcasDeArqueo(filtrados, arqueos), [filtrados, arqueos])
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
@@ -490,8 +504,26 @@ export default function TransaccionesView({ movimientos, saldos = {}, verSaldo =
               </tr>
             </thead>
             <tbody>
-              {filtrados.map(m => (
-                <tr key={m.id}>
+              {filtrados.map((m, i) => (
+                <Fragment key={m.id}>
+                {/* La marca de caja cerrada. Lo que queda POR DEBAJO de esta línea ya
+                    estaba arqueado: es el punto desde el cual conviene revisar para
+                    atrás cuando algo no cuadra (pedido del 18/12/2026). */}
+                {(marcas.get(i) ?? []).map(a => (
+                  <tr key={`arq-${a.id}`} className="tx-arqueo">
+                    <td colSpan={ncols}>
+                      <span className="tx-arqueo-lbl">
+                        🔒 Caja cerrada — {fmtFecha(a.fecha)} {horaArgentina(a.momento)} hs
+                        {' · '}<span className={`tag ${TAG_ARQUEO[a.estado] ?? 'tag-gray'}`}>
+                          {describirArqueo(a.estado as EstadoArqueo)}
+                        </span>
+                        {' · '}{a.usuario_nombre}
+                        <span className="tx-arqueo-nota">todo lo de abajo ya estaba arqueado</span>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+                <tr>
                   <td style={{ color: 'var(--muted)' }}>{fmtFecha(m.fecha)}</td>
                   {/* Op: C = operación común, T = transferencia. La T va marcada y la C en
                       gris claro — las transferencias se cuentan con otra regla en Ganancias
@@ -573,6 +605,7 @@ export default function TransaccionesView({ movimientos, saldos = {}, verSaldo =
                     </td>
                   )}
                 </tr>
+                </Fragment>
               ))}
               {filtrados.length === 0 && (
                 <tr><td colSpan={ncols} style={{ textAlign: 'center', padding: 20, color: 'var(--muted)' }}>Sin movimientos que coincidan con el filtro.</td></tr>

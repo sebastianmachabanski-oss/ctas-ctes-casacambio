@@ -1,22 +1,43 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import PanelArqueo from '@/components/arqueo/PanelArqueo'
+import {
+  describirArqueo, horaArgentina, TAG_ARQUEO,
+  type ArqueoEnGrilla, type EstadoArqueo,
+} from '@/lib/arqueo'
 
 type KPI = { cur: string; col: string; caja: number; calle: number | null; enCaja: number | null; cc: number | null }
 
 const fmt = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 })
 const money = (n: number) => n < 0 ? `(${fmt.format(-Math.round(n))})` : fmt.format(Math.round(n))
 
+const hoyArg = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date())
+
 // Filtros de período. Navegan por URL: el servidor re-consulta los totales de caja con
 // ese rango. Los reportes que también respondían a este filtro (saldos por cliente y
 // gráficos de dólares) se mudaron a Ganancias el 10/9/2026; el listado de transacciones
 // que ocupó su lugar tiene su propio filtro de fechas y NO depende de estos chips.
+
+/** "hoy", "ayer" o la fecha, que es como lo diría alguien del mostrador. */
+function cuando(fecha: string, hoy: string): string {
+  if (fecha === hoy) return 'hoy'
+  const d = new Date(hoy + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1)
+  if (fecha === d.toISOString().slice(0, 10)) return 'ayer'
+  const [a, m, dd] = fecha.split('-')
+  return `el ${dd}/${m}/${a.slice(2)}`
+}
+
 const PERIODOS: [string, string][] = [['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['anio', 'Año'], ['', 'Todo']]
 
-export default function TableroInicio({ kpis, periodo, rDesde, rHasta }: {
+export default function TableroInicio({ kpis, periodo, rDesde, rHasta, ultimoArqueo = null }: {
   kpis: KPI[]; periodo: string; rDesde: string; rHasta: string
+  /** El arqueo más reciente, o `null` si nunca se cerró la caja desde la app. */
+  ultimoArqueo?: ArqueoEnGrilla | null
 }) {
   const router = useRouter()
+  const [arqueoAbierto, setArqueoAbierto] = useState(false)
   const esRango = !!(rDesde || rHasta)
   const [rangoOpen, setRangoOpen] = useState(esRango)
   const [r1, setR1] = useState(rDesde)
@@ -69,6 +90,13 @@ export default function TableroInicio({ kpis, periodo, rDesde, rHasta }: {
             <button key={lbl} className={`chip ${!esRango && !rangoOpen && periodo === id ? 'on' : ''}`} onClick={() => elegirPeriodo(id)}>{lbl}</button>
           ))}
           <button className={`chip ${esRango || rangoOpen ? 'on' : ''}`} onClick={() => setRangoOpen(true)}>Rango…</button>
+          {/* Cerrar la caja. Va acá —pegado a los saldos y no en el menú— porque es lo que
+              se hace mirando estos mismos números. El rótulo dice cuándo fue la última vez:
+              sin eso, la pregunta "¿ya se hizo la caja hoy?" se contesta preguntando. */}
+          <button className="chip" onClick={() => setArqueoAbierto(true)}
+            title="Contar lo que hay en el cajón y dejarlo registrado">
+            Cerrar la caja
+          </button>
           {rangoOpen && (
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
               <input className="srch" type="date" value={r1} onChange={e => aplicarRango(e.target.value, r2)} style={{ width: 140, minWidth: 0 }} />
@@ -78,6 +106,19 @@ export default function TableroInicio({ kpis, periodo, rDesde, rHasta }: {
           )}
         </div>
       </div>
+
+      {/* Cuándo se cerró la caja por última vez y cómo cerró. */}
+      {ultimoArqueo && (
+        <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: -2 }}>
+          Caja cerrada {cuando(ultimoArqueo.fecha, hoyArg())} {horaArgentina(ultimoArqueo.momento)} hs
+          {' · '}<span className={`tag ${TAG_ARQUEO[ultimoArqueo.estado] ?? 'tag-gray'}`}>
+            {describirArqueo(ultimoArqueo.estado as EstadoArqueo)}
+          </span>
+          {' · '}{ultimoArqueo.usuario_nombre}
+        </div>
+      )}
+
+      {arqueoAbierto && <PanelArqueo onCerrar={() => setArqueoAbierto(false)} />}
 
       {/* KPIs por moneda. `densa` aprieta el interlineado para que el listado de
           transacciones arranque más arriba (10/9/2026). */}

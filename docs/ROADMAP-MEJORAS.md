@@ -695,7 +695,7 @@ Las cuatro salieron de la misma necesidad: poder reconstruir qué pasó cuando l
 cuadra. Vienen después de dos episodios reales —un faltante un viernes y un sobrante el
 lunes siguiente— donde se perdieron horas sin un punto de partida confiable.
 
-### 7.1. Marca de caja hecha en el listado de movimientos — **4 a 6 h**
+### 7.1. Marca de caja hecha en el listado de movimientos — **HECHO 18/12/2026**
 
 Un sello en la grilla que diga "acá la caja cerró bien, con quién y cuándo". Sirve para
 revisar hacia atrás desde un punto de éxito en vez de desde el principio: cuando falta
@@ -703,7 +703,7 @@ plata, lo que hay que acotar es el tramo entre la última marca y ahora.
 
 Hoy, sin marca, revisar un descuadre obliga a mirar el día entero.
 
-### 7.2. Arqueo con conteo de billetes — **10 a 14 h**
+### 7.2. Arqueo con conteo de billetes — **HECHO 18/12/2026**
 
 Al poner la marca de 7.1, un panel para cargar cuántos billetes de cada denominación hay
 de cada moneda. Deja registrado fecha, hora, operador, saldo que esperaba el sistema,
@@ -714,6 +714,34 @@ apretó un botón; con el conteo, dice cuánto había de verdad. Y la diferencia
 guardada, así que un faltante deja rastro en vez de depender de que alguien se acuerde.
 
 Va atada a 7.1: son la misma función, una sin la otra queda a medias.
+
+**Cómo quedó** (las dos juntas, 18/12/2026):
+
+- `migrations/2026-12-18_arqueos.sql` crea `arqueos` y `arqueos_moneda`. El staff ve y
+  registra; **nadie borra ni edita** —si se pudiera, el faltante del viernes se arregla
+  borrando el arqueo del jueves—. Un arqueo equivocado se corrige haciendo otro.
+- `src/lib/arqueo.ts` tiene las cuentas: la suma del conteo, la diferencia, el estado
+  (`cuadra` / `con_diferencia` / `sin_detalle`), qué billete explicaría la diferencia, y
+  dónde va la marca dentro de la grilla. `scripts/validar-arqueo.mts` las prueba.
+- El botón "Cerrar la caja" está en Inicio, al lado de los chips de período, y debajo se
+  lee cuándo fue la última vez y cómo cerró.
+- **Los saldos los pide el panel, no se los pasa la pantalla.** Las tarjetas de Inicio
+  responden al período elegido arriba: con "Día" puesto muestran lo que se movió hoy, no
+  lo que hay en el cajón. Contra eso, el arqueo daría diferencia siempre.
+- **El servidor recalcula el saldo contra el que se compara.** Del navegador llega el
+  conteo y nada más: si mandara también el saldo, un arqueo podría guardarse diciendo que
+  cuadra contra un saldo que nunca existió.
+- **La marca de la grilla no se dibuja donde cambia la fecha.** La grilla se ordena por
+  `fila_sheet` y no por fecha, así que lo cargado desde la app va arriba de todo: una
+  línea puesta por fecha dejaría movimientos posteriores al arqueo por debajo de ella. La
+  marca va en la primera posición desde la cual **todo lo de abajo** es de la fecha del
+  arqueo o anterior; si en esa página no existe esa posición, no se dibuja nada.
+- Cada arqueo deja su línea en Auditoría (acción `arqueo`), con fecha, hora, operador,
+  cómo cerró y, si hubo, la diferencia por moneda.
+- Las dos tablas entraron al backup diario y a `BOOTSTRAP.sql`.
+
+Falta, si alguna vez se pide: una pantalla con el historial de arqueos. Hoy se ven desde
+Auditoría filtrando por la acción `arqueo`.
 
 ### 7.3. Saldo acumulado en cada fila de la grilla — **HECHO 17/12/2026**
 
