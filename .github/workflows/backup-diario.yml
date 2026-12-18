@@ -53,14 +53,19 @@ jobs:
       # El script ya falla si los conteos no coinciden. Esto cubre lo otro: que haya
       # escrito algo. Un artifact vacío subido en verde es la peor clase de backup,
       # porque figura como hecho.
+      # El script crea una subcarpeta `backup-AAAA-MM-DD_HH-mm` DENTRO del destino que
+      # se le pasa, así que los archivos no quedan en `backups/del-dia` sino un nivel
+      # más abajo. La primera versión de este paso buscaba el manifiesto en el lugar
+      # equivocado y daba el backup por fallido cuando en realidad había salido bien.
       - name: Comprobar que bajó algo
         run: |
-          test -f backups/del-dia/manifiesto.json || { echo "No hay manifiesto"; exit 1; }
-          lineas=$(cat backups/del-dia/*.ndjson | wc -l)
+          mf=$(ls backups/del-dia/*/manifiesto.json 2>/dev/null | head -1)
+          test -n "$mf" || { echo "No hay manifiesto"; ls -R backups || true; exit 1; }
+          lineas=$(cat backups/del-dia/*/*.ndjson | wc -l)
           echo "Filas respaldadas: $lineas"
           test "$lineas" -gt 0 || { echo "El backup salió vacío"; exit 1; }
           echo "--- manifiesto ---"
-          cat backups/del-dia/manifiesto.json
+          cat "$mf"
 
       - name: Guardar
         uses: actions/upload-artifact@v4
