@@ -43,6 +43,18 @@ export const DENOMINACIONES: Record<MonedaArqueo, number[] | null> = {
   USDT:    null,
 }
 
+/**
+ * Cómo se escribe cada moneda en pantalla.
+ *
+ * La clave (`DOLARES`, `USDT`) es la del motor de cálculo y no se toca; esto es solo
+ * para mostrar. Hace falta porque poner la clave en minúscula dentro de una oración deja
+ * "dolares" sin acento y "usdt" en minúscula, que es una sigla.
+ */
+export const NOMBRE_ARQUEO: Record<MonedaArqueo, string> = {
+  PESOS: 'Pesos', DOLARES: 'Dólares', EUROS: 'Euros',
+  REALES: 'Reales', USDT: 'USDT', LIBRAS: 'Libras',
+}
+
 export const SIMBOLO_ARQUEO: Record<MonedaArqueo, string> = {
   PESOS: '$', DOLARES: 'US$', EUROS: '€', REALES: 'R$', USDT: 'USDT', LIBRAS: '£',
 }
