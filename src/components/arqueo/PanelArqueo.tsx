@@ -10,7 +10,7 @@ const nf = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 })
 const fmt = (n: number) => nf.format(Math.round(n * 100) / 100)
 
 /**
- * Cerrar la caja: contar lo que hay y dejarlo registrado.
+ * El arqueo de caja: contar lo que hay y dejarlo registrado.
  *
  * ── LAS DOS FORMAS DE CERRAR, Y POR QUÉ LAS DOS ───────────────────────────
  * Con el detalle de billetes, que es lo único que permite encontrar un error de conteo:
@@ -148,7 +148,7 @@ export default function PanelArqueo({ abierto, onCerrar }: {
       <div className="cfg-scrim" onClick={onCerrar} />
       <aside className="cfg-drawer" role="dialog" aria-modal="true" aria-label="Arqueo de caja">
         <div className="cfg-head">
-          <b>Cerrar la caja</b>
+          <b>Arqueo de caja</b>
           <button className="xbtn" onClick={onCerrar} aria-label="Cerrar">✕</button>
         </div>
 
@@ -196,7 +196,7 @@ export default function PanelArqueo({ abierto, onCerrar }: {
                     <input
                       className="input" style={{ width: 130, fontSize: 12.5, padding: '4px 8px' }}
                       inputMode="decimal"
-                      placeholder={hayConteo ? fmt(sumaDelConteo(conteos[f.moneda])) : 'sin contar'}
+                      placeholder={hayConteo ? fmt(sumaDelConteo(conteos[f.moneda])) : ''}
                       disabled={hayConteo}
                       value={hayConteo ? fmt(sumaDelConteo(conteos[f.moneda])) : (sueltos[f.moneda] ?? '')}
                       onChange={e => setSueltos(s => ({ ...s, [f.moneda]: e.target.value }))}
@@ -286,7 +286,7 @@ export default function PanelArqueo({ abierto, onCerrar }: {
             </button>
             <button className="chip" disabled={guardando} onClick={() => guardar(true)}
               title="Deja la caja cerrada sin cargar el conteo. Queda la fecha, la hora y quién la cerró.">
-              La caja está bien, sin detalle
+              Guardar sin detalle
             </button>
           </div>
           </>
