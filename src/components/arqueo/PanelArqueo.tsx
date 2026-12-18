@@ -26,8 +26,35 @@ const fmt = (n: number) => nf.format(Math.round(n * 100) / 100)
  * mano: dos números que deberían ser el mismo, editables por separado, terminan
  * distintos y después nadie sabe cuál era el bueno. El servidor vuelve a comprobarlo.
  */
-export default function PanelArqueo({ onCerrar }: { onCerrar: () => void }) {
+export default function PanelArqueo({ abierto, onCerrar }: {
+  /**
+   * Si el panel está a la vista.
+   *
+   * EL PANEL SIEMPRE ESTÁ MONTADO, igual que `DrawerConfig` (18/12/2026). No es un
+   * capricho: lo que lo hace visible es la clase `cfg-open` en el `body`, y el CSS lo
+   * tiene fuera de pantalla con `translateX(103%)` hasta que aparece. Montarlo recién al
+   * abrir dibujaba el markup sin esa clase, así que el panel quedaba a la derecha de la
+   * pantalla y el fondo con `pointer-events: none`: el botón no hacía nada.
+   */
+  abierto: boolean
+  onCerrar: () => void
+}) {
   const router = useRouter()
+
+  // La clase del `body` es lo que abre y cierra el cajón. Al desmontar se saca sí o sí:
+  // si la pantalla cambia con el panel abierto, la clase quedaría puesta y el próximo
+  // drawer aparecería solo.
+  useEffect(() => {
+    document.body.classList.toggle('cfg-open', abierto)
+    return () => { document.body.classList.remove('cfg-open') }
+  }, [abierto])
+
+  useEffect(() => {
+    if (!abierto) return
+    const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar() }
+    window.addEventListener('keydown', onEsc)
+    return () => window.removeEventListener('keydown', onEsc)
+  }, [abierto, onCerrar])
 
   /**
    * LOS SALDOS LOS PIDE EL PANEL, NO LOS RECIBE DE LA PANTALLA (18/12/2026).
@@ -41,13 +68,17 @@ export default function PanelArqueo({ onCerrar }: { onCerrar: () => void }) {
   const [saldos, setSaldos] = useState<Record<string, number> | null>(null)
   const [errorSaldos, setErrorSaldos] = useState<string | null>(null)
   useEffect(() => {
+    // Recién al abrirse: el panel está montado desde que carga Inicio, y pedir los saldos
+    // ahí sería una consulta pesada en cada visita a la pantalla operativa.
+    if (!abierto || saldos) return
     let vivo = true
+    setErrorSaldos(null)
     fetch('/api/arqueos')
       .then(r => r.json())
       .then(j => { if (vivo) j?.saldos ? setSaldos(j.saldos) : setErrorSaldos(j?.error ?? 'No se pudo leer el saldo') })
       .catch(() => { if (vivo) setErrorSaldos('No se pudo leer el saldo de la caja') })
     return () => { vivo = false }
-  }, [])
+  }, [abierto, saldos])
   const [conteos, setConteos] = useState<Record<string, Conteo>>({})
   const [sueltos, setSueltos] = useState<Record<string, string>>({})
   const [abierta, setAbierta] = useState<MonedaArqueo | null>(null)

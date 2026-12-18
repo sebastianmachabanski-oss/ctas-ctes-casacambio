@@ -118,7 +118,7 @@ export default function TableroInicio({ kpis, periodo, rDesde, rHasta, ultimoArq
         </div>
       )}
 
-      {arqueoAbierto && <PanelArqueo onCerrar={() => setArqueoAbierto(false)} />}
+      <PanelArqueo abierto={arqueoAbierto} onCerrar={() => setArqueoAbierto(false)} />
 
       {/* KPIs por moneda. `densa` aprieta el interlineado para que el listado de
           transacciones arranque más arriba (10/9/2026). */}
