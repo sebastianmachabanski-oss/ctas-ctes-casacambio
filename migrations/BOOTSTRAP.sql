@@ -2619,8 +2619,7 @@ create table if not exists public.arqueos (
 alter table public.arqueos
   drop constraint if exists arqueos_estado_ok;
 alter table public.arqueos
-  add constraint arqueos_estado_ok check (estado in
-    ('cuadra', 'con_diferencia', 'sin_detalle', 'parcial'));
+  add constraint arqueos_estado_ok check (estado in ('cuadra', 'con_diferencia', 'sin_detalle'));
 
 -- Para ubicar el último arqueo de un día, que es la consulta de todos los días.
 create index if not exists arqueos_fecha_idx on public.arqueos (fecha desc, momento desc);
@@ -2661,10 +2660,10 @@ create table if not exists public.arqueos_moneda (
 create index if not exists arqueos_moneda_arqueo_idx on public.arqueos_moneda (arqueo_id);
 
 comment on column public.arqueos.estado is
-  'cuadra: todo lo contado coincide y nada quedó sin verificar. '
+  'cuadra: todo lo que se contó coincide. '
   'con_diferencia: alguna moneda contada no coincide. '
-  'sin_detalle: no se contó nada, pero el operador dio la caja por buena. '
-  'parcial: quedó al menos una moneda sin contar y sin dar por buena.';
+  'sin_detalle: no se contó ninguna, pero el operador dio la caja por buena. '
+  'No existe el arqueo a medias: una moneda sin conteo es una moneda dada por buena.';
 comment on table public.arqueos is
   'Cada vez que alguien cuenta la caja y la da por cerrada. Deja el punto desde el cual '
   'se sabe que estaba bien, que es por donde hay que empezar a mirar cuando no cuadra.';

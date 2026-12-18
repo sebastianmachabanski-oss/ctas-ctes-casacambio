@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   DENOMINACIONES, MONEDAS_ARQUEO, SIMBOLO_ARQUEO, pistaDeDiferencia, sumaDelConteo,
-  type Conteo, type MonedaArqueo, type RestoDelArqueo,
+  type Conteo, type MonedaArqueo,
 } from '@/lib/arqueo'
 
 const nf = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 })
@@ -12,22 +12,25 @@ const fmt = (n: number) => nf.format(Math.round(n * 100) / 100)
 /**
  * El arqueo de caja: contar lo que hay y dejarlo registrado.
  *
- * ── UN SOLO BOTÓN, Y LA PREGUNTA AL GUARDAR (19/12/2026) ──────────────────
+ * ── UN SOLO BOTÓN, Y LA PREGUNTA AL GUARDAR (18/12/2026) ──────────────────
  * Había dos botones: "Guardar arqueo" y "Guardar sin detalle". Parecía cubrir los dos
  * casos —conté todo / no conté nada— pero el caso real es el del medio y era el único
  * que quedaba roto: en esta casa se cuentan los pesos y los dólares todos los días, y
  * los euros y los reales casi no se mueven. Quien contaba pesos y dólares y después
  * tocaba "Guardar sin detalle" PERDÍA lo que había contado, sin ningún aviso.
  *
- * Ahora hay un botón solo. Si falta alguna moneda, el panel pregunta qué hacer con ella
- * antes de guardar, y las dos respuestas se guardan distinto:
+ * Ahora hay un botón solo. Si quedó alguna moneda sin cargar, el panel pregunta antes de
+ * guardar, y hay dos salidas: darlas por buenas, o volver y cargarlas.
  *
- *   "Las revisé, están bien"  el operador las da por buenas; cuenta como control.
- *   "No las conté"            nadie las miró: el arqueo queda marcado como PARCIAL.
+ * ── NO EXISTE EL ARQUEO A MEDIAS ──────────────────────────────────────────
+ * Hubo una versión con una tercera salida —"no las conté", que dejaba el arqueo marcado
+ * como parcial— y se descartó por pedido del usuario: o se cierra el arqueo en el
+ * momento, o no se hace. Un control que dice "verifiqué una parte" obliga a averiguar
+ * cuál cada vez que se lo consulta, y esa averiguación es el trabajo que el arqueo venía
+ * a evitar.
  *
- * Esa diferencia es el sentido del arqueo. Un arqueo que dijera "la caja cuadra" sin que
- * nadie haya mirado los euros mandaría a buscar un descuadre de euros desde una fecha en
- * la que no se verificó nada — que es exactamente el problema que esto vino a resolver.
+ * Por eso la pregunta no tiene una opción para seguir de largo: lo contado se guarda
+ * siempre, y lo que falta o se cuenta o se da por bueno.
  *
  * ── EL CONTEO MANDA SOBRE EL TOTAL ────────────────────────────────────────
  * Cuando se cargan billetes, el total de esa moneda es la suma y no se puede escribir a
@@ -140,17 +143,15 @@ export default function PanelArqueo({ abierto, onCerrar }: {
   }
 
   /**
-   * El botón de guardar. Si falta alguna moneda, pregunta antes en vez de decidir solo.
-   *
-   * Lo contado se manda SIEMPRE, cualquiera sea la respuesta: lo que cambia es qué se
-   * registra de las que quedaron vacías, no si se tira lo que alguien ya contó.
+   * El botón de guardar. Si quedó alguna moneda sin cargar, pregunta antes de guardar en
+   * vez de decidir solo qué significa ese campo vacío.
    */
   function intentarGuardar() {
-    if (resumen.faltan.length === 0) { guardar('sin_contar'); return }
+    if (resumen.faltan.length === 0) { guardar(); return }
     setPreguntando(true)
   }
 
-  async function guardar(resto: RestoDelArqueo) {
+  async function guardar() {
     setGuardando(true); setError(null); setPreguntando(false)
     const monedas: Record<string, { contado: number | null; detalle: Conteo | null }> = {}
     for (const m of MONEDAS_ARQUEO) {
@@ -161,7 +162,7 @@ export default function PanelArqueo({ abierto, onCerrar }: {
     const res = await fetch('/api/arqueos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ monedas, resto, notas: notas.trim() || null }),
+      body: JSON.stringify({ monedas, notas: notas.trim() || null }),
     })
     const json = await res.json().catch(() => ({}))
     setGuardando(false)
@@ -320,26 +321,22 @@ export default function PanelArqueo({ abierto, onCerrar }: {
               <p style={{ fontSize: 12.5, color: 'var(--ink-2)', margin: '0 0 4px', lineHeight: 1.6 }}>
                 No cargaste el conteo de {resumen.faltan.length > 1 ? 'esas monedas' : 'esa moneda'}. La caja dice que
                 {' '}{resumen.faltan.map(f => `${SIMBOLO_ARQUEO[f.moneda]} ${fmt(f.sistema)}`).join(', ')}.
+                {' '}O las contás, o las das por buenas: el arqueo se guarda cerrado.
               </p>
+              {/* DOS SALIDAS Y NINGUNA PARA SEGUIR DE LARGO.
+                  No hay un "no las conté": el arqueo se cierra entero o no se hace. */}
               <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
-                <button className="btn-primary" disabled={guardando} onClick={() => guardar('conformes')}>
-                  Las revisé, están bien
+                <button className="btn-primary" disabled={guardando} onClick={() => guardar()}>
+                  {guardando ? 'Guardando…' : `Las revisé, ${resumen.faltan.length > 1 ? 'están' : 'está'} bien`}
                 </button>
-                {/* Solo si hay algo contado: un arqueo sin un solo conteo y sin dar nada
-                    por bueno no registra nada, y ofrecerlo es ofrecer guardar nada. */}
-                {resumen.contadas > 0 && (
-                  <button className="chip" disabled={guardando} onClick={() => guardar('sin_contar')}>
-                    No las conté — guardar como arqueo parcial
-                  </button>
-                )}
                 <button className="chip" disabled={guardando} onClick={() => setPreguntando(false)}>
-                  Volver y cargarlas
+                  Volver y cargar{resumen.faltan.length > 1 ? 'las' : 'la'}
                 </button>
               </div>
               <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: '10px 0 0', lineHeight: 1.5 }}>
-                Lo que ya contaste se guarda igual en los dos casos. La diferencia es si
-                {' '}{resumen.faltan.length > 1 ? 'esas monedas quedan' : 'esa moneda queda'} como
-                revisada{resumen.faltan.length > 1 ? 's' : ''} o como sin verificar.
+                Lo que ya contaste se guarda igual. {resumen.faltan.length > 1 ? 'Estas monedas quedan' : 'Esta moneda queda'}
+                {' '}registrada{resumen.faltan.length > 1 ? 's' : ''} como revisada{resumen.faltan.length > 1 ? 's' : ''} por
+                fuera, sin conteo.
               </p>
             </div>
           )}

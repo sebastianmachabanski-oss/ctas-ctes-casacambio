@@ -59,17 +59,10 @@ console.log('\n── Cómo cierra el arqueo ───────────�
     moneda({ moneda: 'PESOS', saldoSistema: 1000, saldoContado: 900 }),
   ]) === 'con_diferencia', 'una diferencia y es con_diferencia')
 
-  // Sin contar nada, lo que vale es la respuesta del operador: si dio la caja por buena,
-  // es un control; si no dijo nada, no hay ninguno.
   assert(estadoDeArqueo([
     moneda({ moneda: 'PESOS', saldoSistema: 1000 }),
     moneda({ moneda: 'DOLARES', saldoSistema: 500 }),
-  ], 'conformes') === 'sin_detalle', 'nada contado pero dado por bueno: está bien sin conteo')
-
-  assert(estadoDeArqueo([
-    moneda({ moneda: 'PESOS', saldoSistema: 1000 }),
-    moneda({ moneda: 'DOLARES', saldoSistema: 500 }),
-  ], 'sin_contar') === 'parcial', 'nada contado y nada dado por bueno: parcial')
+  ]) === 'sin_detalle', 'nada contado: la caja se dio por buena sin conteo')
 
   // EL CASO QUE EL ORDEN DE LAS PREGUNTAS RESUELVE. Si se preguntara primero por el
   // detalle, esto saldría "sin_detalle" y la diferencia de los pesos quedaría escondida
@@ -80,18 +73,10 @@ console.log('\n── Cómo cierra el arqueo ───────────�
   ]) === 'con_diferencia',
     'una moneda mal y otra sin contar: manda la diferencia, no se diluye')
 
-  // ESTE CAMBIÓ EL 18/12/2026, y el cambio es el punto de todo esto: que lo contado
-  // cuadre no dice nada de lo que nadie miró. Antes salía 'cuadra' y eso mandaba a buscar
-  // un descuadre de dólares desde una fecha en la que los dólares no se habían verificado.
   assert(estadoDeArqueo([
     moneda({ moneda: 'PESOS', saldoSistema: 1000, saldoContado: 1000 }),
     moneda({ moneda: 'DOLARES', saldoSistema: 500 }),
-  ], 'sin_contar') === 'parcial', 'lo contado cuadra y el resto no se miró: parcial')
-
-  assert(estadoDeArqueo([
-    moneda({ moneda: 'PESOS', saldoSistema: 1000, saldoContado: 1000 }),
-    moneda({ moneda: 'DOLARES', saldoSistema: 500 }),
-  ], 'conformes') === 'cuadra', 'y si el resto se revisó por fuera: cuadra')
+  ]) === 'cuadra', 'pesos contados y dólares dados por buenos: cuadra')
 
   assert(estadoDeArqueo([]) === 'sin_detalle', 'sin monedas no explota')
 }
@@ -155,10 +140,8 @@ console.log('\n── Los tres escenarios de la operatoria ───────
 
   // ── Escenario 1: la cuenta se hizo por fuera y la caja está bien ─────────
   {
-    const nada = seis({})
-    assert(estadoDeArqueo(nada, 'conformes') === 'sin_detalle',
-      'sin ningún conteo, dando todo por bueno: está bien sin conteo',
-      estadoDeArqueo(nada, 'conformes'))
+    assert(estadoDeArqueo(seis({})) === 'sin_detalle',
+      'sin ningún conteo, dando la caja por buena: está bien sin conteo')
     assert(describirArqueo('sin_detalle') === 'Está bien, sin conteo',
       'y se describe sin jerga de cómo está hecho por dentro')
   }
@@ -166,48 +149,45 @@ console.log('\n── Los tres escenarios de la operatoria ───────
   // ── Escenario 2: se cargó todo ───────────────────────────────────────────
   {
     const todo = seis({ PESOS: 2_300_000, DOLARES: 14_500, EUROS: 3_500, REALES: 0, USDT: 0, LIBRAS: 0 })
-    assert(estadoDeArqueo(todo, 'sin_contar') === 'cuadra',
-      'con todo contado y coincidiendo, cuadra — la respuesta por lo que falta no aplica')
-    assert(estadoDeArqueo(todo, 'conformes') === 'cuadra',
-      'y da lo mismo con cualquiera de las dos respuestas')
+    assert(estadoDeArqueo(todo) === 'cuadra', 'con todo contado y coincidiendo, cuadra')
   }
 
-  // ── Escenario 3: se contó lo que importa y el resto quedó vacío ──────────
+  // ── Escenario 3: se contó lo que importa y el resto se dio por bueno ─────
   //
   // ES EL CASO QUE ESTABA ROTO. Antes, tocar "Guardar sin detalle" después de contar
   // pesos y dólares TIRABA lo contado y guardaba como si no se hubiera contado nada.
   {
-    const parcial = seis({ PESOS: 2_300_000, DOLARES: 14_500 })
-    assert(estadoDeArqueo(parcial, 'sin_contar') === 'parcial',
-      'contando pesos y dólares y dejando el resto sin mirar: arqueo parcial',
-      estadoDeArqueo(parcial, 'sin_contar'))
-    assert(estadoDeArqueo(parcial, 'conformes') === 'cuadra',
-      'y si el operador dice que revisó el resto por fuera: cuadra')
+    const mixto = seis({ PESOS: 2_300_000, DOLARES: 14_500 })
+    assert(estadoDeArqueo(mixto) === 'cuadra',
+      'pesos y dólares contados, el resto dado por bueno: cuadra', estadoDeArqueo(mixto))
 
-    // Lo contado NO se pierde en ninguno de los dos caminos.
-    const contadas = parcial.filter(m => m.saldoContado !== null)
+    const contadas = mixto.filter(m => m.saldoContado !== null)
     assert(contadas.length === 2 && contadas.every(m => diferenciaDe(m) === 0),
-      'en los dos casos lo contado queda guardado y con su diferencia calculada')
+      'y lo contado queda guardado con su diferencia calculada — no se pierde')
+    assert(mixto.filter(m => m.saldoContado === null).length === 4,
+      'las otras cuatro quedan sin conteo, que es lo que significa darlas por buenas')
   }
 
   // ── Una diferencia manda sobre todo lo demás ─────────────────────────────
   {
-    const conFalta = seis({ PESOS: 2_280_000, DOLARES: 14_500 })
-    assert(estadoDeArqueo(conFalta, 'sin_contar') === 'con_diferencia',
-      'un faltante en pesos no queda tapado por la etiqueta de parcial')
-    assert(estadoDeArqueo(conFalta, 'conformes') === 'con_diferencia',
-      'ni por la de cuadra')
+    assert(estadoDeArqueo(seis({ PESOS: 2_280_000, DOLARES: 14_500 })) === 'con_diferencia',
+      'un faltante en pesos no queda tapado porque el resto se dio por bueno')
   }
 
-  // ── El default no inventa conformidad ────────────────────────────────────
+  // ── No hay arqueo a medias ───────────────────────────────────────────────
   {
-    assert(estadoDeArqueo(seis({ PESOS: 2_300_000 })) === 'parcial',
-      'sin respuesta explícita, lo que no se contó queda SIN verificar')
+    const estados: string[] = ['cuadra', 'con_diferencia', 'sin_detalle']
+    const salidas = new Set([
+      estadoDeArqueo(seis({})),
+      estadoDeArqueo(seis({ PESOS: 2_300_000 })),
+      estadoDeArqueo(seis({ PESOS: 2_280_000 })),
+      estadoDeArqueo(seis({ PESOS: 2_300_000, DOLARES: 14_500, EUROS: 3_500, REALES: 0, USDT: 0, LIBRAS: 0 })),
+    ])
+    assert([...salidas].every(e => estados.includes(e)),
+      'el estado siempre es uno de los tres: no quedó ningún parcial', [...salidas].join(', '))
+    assert(Object.keys(TAG_ARQUEO).length === 3 && TAG_ARQUEO.cuadra === 'tag-green',
+      'y hay un color por estado, sin sobrantes', Object.keys(TAG_ARQUEO).join(', '))
   }
-
-  assert(describirArqueo('parcial') === 'Arqueo parcial', 'el parcial se nombra como tal')
-  assert(TAG_ARQUEO.parcial === TAG_ARQUEO.sin_detalle && TAG_ARQUEO.cuadra === 'tag-green',
-    'solo el arqueo completo y cuadrado se pinta de verde')
 }
 
 console.log('\n── La marca de caja cerrada en la grilla ──────────────────')

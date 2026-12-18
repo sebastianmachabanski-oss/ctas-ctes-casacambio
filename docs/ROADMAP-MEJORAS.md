@@ -749,20 +749,20 @@ contaba pesos y dólares y después tocaba "Guardar sin detalle" **perdía lo co
 ningún aviso.
 
 Ahora hay **un solo botón**. Si quedó alguna moneda vacía, el panel pregunta antes de
-guardar, y las dos respuestas se guardan distinto:
+guardar, y hay dos salidas: darlas por buenas, o volver y cargarlas. Lo contado se guarda
+igual en los dos casos — perderlo era el error.
 
-| Respuesta | Qué queda registrado |
-|---|---|
-| *Las revisé, están bien* | El operador las da por buenas. Cuenta como control: el arqueo puede cuadrar. |
-| *No las conté* | Nadie las miró. El arqueo queda **parcial**. |
+**No existe el arqueo a medias** (decidido el 18/12/2026). Hubo una versión intermedia con
+una tercera salida —"no las conté", que dejaba el arqueo marcado como `parcial`— y el
+usuario la descartó: *"Tiene que cerrar el arqueo en el momento, si no que no lo haga"*.
+El razonamiento es bueno: un control que dice "verifiqué una parte" obliga a averiguar
+cuál cada vez que se lo consulta, y esa averiguación es el trabajo que el arqueo venía a
+evitar.
 
-Esa diferencia es el sentido de la función: un arqueo que dijera "la caja cuadra" sin que
-nadie haya mirado los euros mandaría a buscar un descuadre de euros desde una fecha en la
-que no se verificó nada. Lo contado se guarda igual en los dos casos.
-
-El estado `parcial` lo agrega `migrations/2026-12-18_arqueo_parcial.sql`. Y el servidor
-toma `sin_contar` como default: dar una moneda por buena es una afirmación del operador, y
-una afirmación que nadie hizo no se inventa.
+Entonces una moneda sin conteo significa **dada por buena**: el operador la revisó por
+fuera y dice que está bien. No hay un tercer caso. La pregunta al guardar existe
+justamente para que ese campo vacío sea una respuesta y no un olvido, y en Auditoría
+queda escrito cuáles se contaron y cuáles se tomaron por la palabra del operador.
 
 Falta, si alguna vez se pide: una pantalla con el historial de arqueos. Hoy se ven desde
 Auditoría filtrando por la acción `arqueo`.

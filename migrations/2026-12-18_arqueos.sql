@@ -44,9 +44,9 @@ create table if not exists public.arqueos (
    *   con_diferencia    hay al menos una moneda donde no coinciden
    *   sin_detalle       se dio por bueno sin cargar el conteo
    *
-   * (El 18/12/2026 se agregó un cuarto, `parcial`, en
-   * migrations/2026-12-18_arqueo_parcial.sql: quedó alguna moneda sin contar y sin dar
-   * por buena. Esta migración se deja como estaba: ya se corrió en las dos bases.)
+   * No hay un cuarto estado para el arqueo a medias: se probó y se descartó. Una moneda
+   * sin conteo es una moneda que el operador dio por buena, no una que nadie miró — o se
+   * cierra el arqueo en el momento, o no se hace.
    *
    * Lo calcula la app al guardar y se guarda, en lugar de deducirlo al leer: el día que
    * cambie la forma de calcularlo, los arqueos viejos tienen que seguir diciendo lo que
