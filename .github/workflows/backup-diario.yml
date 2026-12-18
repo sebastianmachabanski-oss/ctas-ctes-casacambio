@@ -30,12 +30,19 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # Node 22: las versiones nuevas de @supabase/supabase-js piden WebSocket
+          # nativo, que Node 20 no trae. La primera corrida de este workflow murió ahí.
+          node-version: '22'
 
       # Solo el cliente de Supabase: el script no usa nada más, y `npm ci` completo
       # tardaría varios minutos en instalar todo Next para bajar unas tablas.
+      #
+      # LA VERSIÓN VA FIJA, no `@2`. Con el rango abierto, el backup corre cada día
+      # contra la última versión publicada: el día que una traiga un cambio
+      # incompatible, el backup se rompe solo y sin que nadie haya tocado nada. Esta es
+      # la misma que usa la app, así que lo que se prueba acá es lo que corre allá.
       - name: Instalar el cliente de Supabase
-        run: npm install @supabase/supabase-js@2 --no-save
+        run: npm install @supabase/supabase-js@2.45.4 --no-save
 
       - name: Bajar los datos
         env:
