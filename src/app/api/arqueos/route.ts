@@ -46,31 +46,27 @@ const COL: Record<MonedaArqueo, string> = {
  * diferencia siempre. Lo que se cuenta en el cajón es el acumulado de toda la historia.
  */
 async function saldosEnCaja(supabase: any): Promise<Record<string, number> | { error: string }> {
-  const { data: totalesData, error } = await supabase
-    .rpc('caja_totales', { p_desde: null, p_hasta: null })
+  // Las dos sumas las hace Postgres, en dos consultas y no en decenas.
+  //
+  // La calle se armaba trayendo las filas de a 1.000 y sumándolas acá. Con decenas de
+  // miles de movimientos son decenas de viajes contra la base, y la función de Netlify
+  // tiene límite de tiempo: al pasarse devuelve una página de error en vez de JSON y la
+  // pantalla no puede ni leer el saldo. Pasó en la demo el 20/12/2026 — intermitente,
+  // que es lo que se espera de algo justo en el límite.
+  const [{ data: totalesData, error }, { data: calleData, error: errCalle }] =
+    await Promise.all([
+      supabase.rpc('caja_totales', { p_desde: null, p_hasta: null }),
+      supabase.rpc('caja_en_calle'),
+    ])
   if (error) return { error: error.message }
+  if (errCalle) return { error: errCalle.message }
   const t = (totalesData ?? {}) as Record<string, number>
-
-  const calle: Record<string, number> = {}
-  for (let from = 0; ; from += 1000) {
-    const { data } = await supabase.from('movimientos_caja')
-      .select('pesos,dolares,euros,reales,usdt,libras')
-      .not('debe', 'is', null)
-      .neq('operacion', 'OPERACION?')
-      .range(from, from + 999)
-    const filas = (data ?? []) as any[]
-    for (const f of filas) {
-      for (const col of Object.values(COL)) {
-        calle[col] = (calle[col] ?? 0) + Math.max(0, Number(f[col]) || 0)
-      }
-    }
-    if (filas.length < 1000) break
-  }
+  const calle = (calleData ?? {}) as Record<string, number>
 
   const out: Record<string, number> = {}
   for (const m of MONEDAS_ARQUEO) {
     const col = COL[m]
-    out[m] = Math.round(((Number(t[col]) || 0) - (calle[col] ?? 0)) * 100) / 100
+    out[m] = Math.round(((Number(t[col]) || 0) - (Number(calle[col]) || 0)) * 100) / 100
   }
   return out
 }

@@ -2714,3 +2714,47 @@ create policy "Staff ve el detalle de arqueos" on public.arqueos_moneda
 drop policy if exists "Staff registra el detalle de arqueos" on public.arqueos_moneda;
 create policy "Staff registra el detalle de arqueos" on public.arqueos_moneda
   for insert with check (public.es_staff());
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- EL DINERO EN LA CALLE, EN UNA SOLA CONSULTA (20/12/2026)
+-- migrations/2026-12-20_caja_en_calle.sql
+-- ─────────────────────────────────────────────────────────────────────────
+--
+-- La suma del dinero con repartidor asignado, por moneda, adentro de Postgres. Antes se
+-- traían las filas de a 1.000 y se sumaban en JavaScript: decenas de viajes contra la
+-- base en cada carga de Inicio y en cada arqueo, lo bastante lento como para que la
+-- función de Netlify se cortara por tiempo.
+--
+-- La usan la pantalla de Inicio y el endpoint del arqueo, y tiene que ser LA MISMA para
+-- las dos: si cada una lo calculara por su lado, un día las tarjetas y el arqueo dirían
+-- cosas distintas y nadie sabría cuál creer.
+
+create or replace function public.caja_en_calle()
+returns jsonb
+language sql
+stable
+as $$
+  select jsonb_build_object(
+    'pesos',   coalesce(sum(greatest(pesos,   0)), 0),
+    'cheques', coalesce(sum(greatest(cheques, 0)), 0),
+    'dolares', coalesce(sum(greatest(dolares, 0)), 0),
+    'euros',   coalesce(sum(greatest(euros,   0)), 0),
+    'reales',  coalesce(sum(greatest(reales,  0)), 0),
+    'usdt',    coalesce(sum(greatest(usdt,    0)), 0),
+    'libras',  coalesce(sum(greatest(libras,  0)), 0)
+  )
+  from public.movimientos_caja
+  where debe is not null
+    and operacion <> 'OPERACION?';
+$$;
+
+comment on function public.caja_en_calle() is
+  'Dinero con repartidor asignado ("en la calle"), por moneda. Solo suman los valores '
+  'positivos, como en la planilla. Sin parámetro de fecha a propósito: lo que está '
+  'afuera está afuera, no depende del período que se esté mirando en pantalla.';
+
+-- El índice hace que la consulta mire solo las filas con repartidor en vez de recorrer
+-- la tabla entera. Son una minoría, así que va parcial.
+create index if not exists movimientos_caja_debe_idx
+  on public.movimientos_caja (debe)
+  where debe is not null;
