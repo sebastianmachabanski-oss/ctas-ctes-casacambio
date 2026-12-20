@@ -86,7 +86,12 @@ export default async function InicioPage({
   // la que más se abre. El arqueo usa EL MISMO `caja_en_calle`, y eso importa — si cada
   // uno lo calculara por su lado, un día las tarjetas y el arqueo dirían cosas distintas
   // y nadie sabría cuál creer.
-  const { data: calleData } = await (supabase as any).rpc('caja_en_calle')
+  //
+  // SI ESTA CONSULTA FALLA, LA PANTALLA NO MUESTRA NÚMEROS.
+  // Sin la calle, el "saldo en caja" daría igual al total de la moneda: un número
+  // perfectamente creíble y perfectamente equivocado, justo el que se usa para contar
+  // la plata. Entre un cartel de error y un importe mal, va el cartel.
+  const { data: calleData, error: errCalle } = await (supabase as any).rpc('caja_en_calle')
   const calleRpc = (calleData ?? {}) as Record<string, number>
   const calle: Record<string, number> = {}
   for (const col of COLS_CALLE) calle[col] = Number(calleRpc[col]) || 0
@@ -137,6 +142,17 @@ export default async function InicioPage({
           (11/9/2026). El refresco conserva filtros, página y scroll. */}
       <RefrescoAutomatico segundos={60} />
 
+      {errCalle ? (
+        <div className="px-4 md:px-6 pt-3">
+          <div className="card p-6 text-center text-red-600 text-sm">
+            No se pudieron calcular los saldos de caja: {errCalle.message}.
+            <div style={{ color: 'var(--muted)', marginTop: 6 }}>
+              Los importes no se muestran para no dar un número equivocado. El listado de
+              abajo sigue siendo correcto.
+            </div>
+          </div>
+        </div>
+      ) : (
       <TableroInicio
         kpis={kpis}
         periodo={(PERIODOS as readonly string[]).includes(p) ? p : ''}
@@ -144,6 +160,7 @@ export default async function InicioPage({
         rHasta={searchParams.hasta ?? ''}
         ultimoArqueo={arqueos[0] ?? null}
       />
+      )}
 
       {/* El listado arranca donde estaba la banda de cotizaciones, que se mudó a la barra
           superior (10/9/2026): es la razón de ser de la pantalla y tiene que verse sin
