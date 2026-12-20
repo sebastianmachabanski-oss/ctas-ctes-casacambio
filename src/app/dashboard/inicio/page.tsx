@@ -24,18 +24,6 @@ export const dynamic = 'force-dynamic'
 // solo suman los valores POSITIVOS.
 const COLS_CALLE = ['pesos', 'cheques', 'dolares', 'euros', 'reales', 'usdt', 'libras'] as const
 
-async function traerTodo<T>(fetchPage: (from: number, to: number) => Promise<T[]>): Promise<T[]> {
-  const PAGE = 1000
-  const acc: T[] = []
-  for (let from = 0; ; from += PAGE) {
-    const page = await fetchPage(from, from + PAGE - 1)
-    if (!page.length) break
-    acc.push(...page)
-    if (page.length < PAGE) break
-  }
-  return acc
-}
-
 // Período elegido en el tablero → rango de fechas (hoy en huso de Argentina).
 function hoyArgentina(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date())
@@ -92,16 +80,16 @@ export default async function InicioPage({
   const t = (totalesData ?? {}) as Record<string, number>
 
   // 2) Total en calle por moneda (solo positivos).
-  const calleRows = await traerTodo<Record<string, number>>(async (from, to) => {
-    const { data } = await supabase.from('movimientos_caja')
-      .select('pesos,cheques,dolares,euros,reales,usdt,libras')
-      .not('debe', 'is', null)
-      .neq('operacion', 'OPERACION?')
-      .range(from, to)
-    return (data ?? []) as any[]
-  })
+  //
+  // Lo suma Postgres en una consulta. Antes se traían las filas de a 1.000 y se sumaban
+  // acá: decenas de viajes contra la base en cada carga de la pantalla operativa, que es
+  // la que más se abre. El arqueo usa EL MISMO `caja_en_calle`, y eso importa — si cada
+  // uno lo calculara por su lado, un día las tarjetas y el arqueo dirían cosas distintas
+  // y nadie sabría cuál creer.
+  const { data: calleData } = await (supabase as any).rpc('caja_en_calle')
+  const calleRpc = (calleData ?? {}) as Record<string, number>
   const calle: Record<string, number> = {}
-  for (const col of COLS_CALLE) calle[col] = calleRows.reduce((s, m) => s + Math.max(0, m[col] ?? 0), 0)
+  for (const col of COLS_CALLE) calle[col] = Number(calleRpc[col]) || 0
 
   // 3) El listado de transacciones, con sus propios filtros y su propia paginación.
   const tx = await traerTransacciones(supabase, {
