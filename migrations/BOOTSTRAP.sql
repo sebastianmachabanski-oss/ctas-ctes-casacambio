@@ -932,7 +932,8 @@ create table if not exists public.auditoria (
 
   accion         text not null
                  check (accion in ('alta', 'edicion', 'borrado', 'ingreso_calle',
-                                   'login', 'login_fallido', 'usuario', 'config')),
+                                   'login', 'login_fallido', 'usuario', 'config',
+                                   'arqueo')),
   entidad        text not null default 'movimientos_caja',
 
   -- Referencia BLANDA a la fila: sirve mientras el uuid viva, pero el sync full lo
@@ -2571,3 +2572,189 @@ comment on column public.cheques.endoso_con_garantia is
   'en los dos casos firmó al dorso. NULL mientras siga en cartera. Decide si el cheque '
   'sigue contando como exposición.';
 
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- ARQUEO DE CAJA (18/12/2026) — migrations/2026-12-18_arqueos.sql
+-- ─────────────────────────────────────────────────────────────────────────
+--
+-- Cada vez que alguien cuenta la caja y la da por cerrada. Deja el punto desde el cual se
+-- sabe que estaba bien, que es por donde hay que empezar a mirar cuando no cuadra.
+--
+-- Se puede cerrar con detalle de billetes —lo único que permite encontrar un error de
+-- conteo— o sin él, porque en muchas casas el arqueo se hace en papel y obligar a
+-- tipearlo de nuevo haría que no se registre ninguno.
+--
+-- NADIE puede borrar ni editar un arqueo: si se pudiera, el faltante del viernes se
+-- arregla borrando el arqueo del jueves.
+
+create table if not exists public.arqueos (
+  id            uuid primary key default gen_random_uuid(),
+  -- El día de la caja que se arquea. Puede no ser hoy: a veces se cierra al día
+  -- siguiente, antes de abrir.
+  fecha         date        not null,
+  -- Cuándo se registró, que es otra cosa: sirve para ubicar el arqueo entre los
+  -- movimientos del día.
+  momento       timestamptz not null default now(),
+
+  -- Quién contó. Copiado y no por join, igual que en `auditoria`: si mañana se borra o
+  -- se renombra el usuario, el arqueo tiene que seguir diciendo quién lo hizo.
+  usuario_id     uuid references auth.users(id),
+  usuario_nombre text not null,
+
+  /*
+   * Cómo cerró:
+   *   cuadra            contado y sistema coinciden en todas las monedas con detalle
+   *   con_diferencia    hay al menos una moneda donde no coinciden
+   *   sin_detalle       se dio por bueno sin cargar el conteo
+   *
+   * Lo calcula la app al guardar y se guarda, en lugar de deducirlo al leer: el día que
+   * cambie la forma de calcularlo, los arqueos viejos tienen que seguir diciendo lo que
+   * dijeron.
+   */
+  estado        text not null,
+  notas         text,
+  creado_en     timestamptz not null default now()
+);
+
+alter table public.arqueos
+  drop constraint if exists arqueos_estado_ok;
+alter table public.arqueos
+  add constraint arqueos_estado_ok check (estado in ('cuadra', 'con_diferencia', 'sin_detalle'));
+
+-- Para ubicar el último arqueo de un día, que es la consulta de todos los días.
+create index if not exists arqueos_fecha_idx on public.arqueos (fecha desc, momento desc);
+
+-- ── Una fila por moneda ────────────────────────────────────────────────────
+--
+-- Separada de `arqueos` porque un arqueo cubre varias monedas y cada una cierra por su
+-- cuenta: los pesos pueden cuadrar y los dólares no.
+create table if not exists public.arqueos_moneda (
+  id            uuid primary key default gen_random_uuid(),
+  arqueo_id     uuid not null references public.arqueos(id) on delete cascade,
+  -- PESOS, DOLARES, EUROS, REALES, USDT, LIBRAS. Los mismos nombres que usa el motor.
+  moneda        text not null,
+
+  -- Lo que decía el sistema: el saldo EN CAJA, o sea el total del período menos lo que
+  -- está en la calle. Es el efectivo que debería estar en el cajón, que es contra lo que
+  -- se cuenta. Comparar contra el total daría diferencia siempre, por la plata afuera.
+  saldo_sistema numeric(18,2) not null,
+
+  -- Lo que se contó. NULO cuando la moneda se dio por buena sin contar: eso es distinto
+  -- de haber contado cero, y guardarlo como 0 inventaría una diferencia que nadie midió.
+  saldo_contado numeric(18,2),
+
+  /*
+   * El conteo por denominación: {"10000": 12, "2000": 40, ...}.
+   *
+   * En jsonb y no en una tercera tabla: las denominaciones cambian con el tiempo —el
+   * billete de 20.000 no existía hace dos años— y una tabla de denominaciones obligaría
+   * a migrar cada vez que el Banco Central saca uno nuevo. Acá entra lo que haya.
+   *
+   * NULO cuando se cerró sin detalle.
+   */
+  detalle       jsonb,
+
+  creado_en     timestamptz not null default now()
+);
+
+create index if not exists arqueos_moneda_arqueo_idx on public.arqueos_moneda (arqueo_id);
+
+comment on column public.arqueos.estado is
+  'cuadra: todo lo que se contó coincide. '
+  'con_diferencia: alguna moneda contada no coincide. '
+  'sin_detalle: no se contó ninguna, pero el operador dio la caja por buena. '
+  'No existe el arqueo a medias: una moneda sin conteo es una moneda dada por buena.';
+comment on table public.arqueos is
+  'Cada vez que alguien cuenta la caja y la da por cerrada. Deja el punto desde el cual '
+  'se sabe que estaba bien, que es por donde hay que empezar a mirar cuando no cuadra.';
+comment on column public.arqueos_moneda.saldo_sistema is
+  'El saldo EN CAJA al momento de arquear: total menos lo que está en la calle. Copiado '
+  'y nunca recalculado — si se edita un movimiento viejo, el arqueo tiene que seguir '
+  'diciendo qué se comparó ese día.';
+comment on column public.arqueos_moneda.saldo_contado is
+  'NULO si la moneda se dio por buena sin contar. Distinto de contar cero.';
+
+-- ── El arqueo deja su línea en Auditoría ───────────────────────────────────
+--
+-- Pedido del 18/12/2026: que quede registrado que se hizo la caja, con fecha, hora,
+-- operador y cómo cerró. La pantalla de Auditoría ya es donde se mira "qué pasó acá", y
+-- tener los arqueos en otro lado obligaría a cruzar dos listas a mano.
+--
+-- `accion` tiene un CHECK con la lista cerrada de acciones, así que hay que ampliarla.
+-- El nombre del constraint es el que le pone Postgres a un check declarado en la
+-- columna: <tabla>_<columna>_check.
+alter table public.auditoria drop constraint if exists auditoria_accion_check;
+alter table public.auditoria
+  add constraint auditoria_accion_check check (accion in
+    ('alta', 'edicion', 'borrado', 'ingreso_calle',
+     'login', 'login_fallido', 'usuario', 'config', 'arqueo'));
+
+-- ── Quién puede ver y registrar arqueos ────────────────────────────────────
+--
+-- Verlos: cualquiera del staff — un operador que no puede ver cómo cerró la caja no
+-- puede usar el dato para nada.
+-- Registrarlos: también el staff. Contar la caja es parte del trabajo del mostrador.
+-- Borrarlos: NADIE. Un arqueo es un registro de lo que pasó; si se pudiera borrar, el
+-- faltante del viernes se arregla borrando el arqueo del jueves.
+alter table public.arqueos enable row level security;
+alter table public.arqueos_moneda enable row level security;
+
+drop policy if exists "Staff ve arqueos" on public.arqueos;
+create policy "Staff ve arqueos" on public.arqueos
+  for select using (public.es_staff());
+
+drop policy if exists "Staff registra arqueos" on public.arqueos;
+create policy "Staff registra arqueos" on public.arqueos
+  for insert with check (public.es_staff());
+
+drop policy if exists "Staff ve el detalle de arqueos" on public.arqueos_moneda;
+create policy "Staff ve el detalle de arqueos" on public.arqueos_moneda
+  for select using (public.es_staff());
+
+drop policy if exists "Staff registra el detalle de arqueos" on public.arqueos_moneda;
+create policy "Staff registra el detalle de arqueos" on public.arqueos_moneda
+  for insert with check (public.es_staff());
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- EL DINERO EN LA CALLE, EN UNA SOLA CONSULTA (20/12/2026)
+-- migrations/2026-12-20_caja_en_calle.sql
+-- ─────────────────────────────────────────────────────────────────────────
+--
+-- La suma del dinero con repartidor asignado, por moneda, adentro de Postgres. Antes se
+-- traían las filas de a 1.000 y se sumaban en JavaScript: decenas de viajes contra la
+-- base en cada carga de Inicio y en cada arqueo, lo bastante lento como para que la
+-- función de Netlify se cortara por tiempo.
+--
+-- La usan la pantalla de Inicio y el endpoint del arqueo, y tiene que ser LA MISMA para
+-- las dos: si cada una lo calculara por su lado, un día las tarjetas y el arqueo dirían
+-- cosas distintas y nadie sabría cuál creer.
+
+create or replace function public.caja_en_calle()
+returns jsonb
+language sql
+stable
+as $$
+  select jsonb_build_object(
+    'pesos',   coalesce(sum(greatest(pesos,   0)), 0),
+    'cheques', coalesce(sum(greatest(cheques, 0)), 0),
+    'dolares', coalesce(sum(greatest(dolares, 0)), 0),
+    'euros',   coalesce(sum(greatest(euros,   0)), 0),
+    'reales',  coalesce(sum(greatest(reales,  0)), 0),
+    'usdt',    coalesce(sum(greatest(usdt,    0)), 0),
+    'libras',  coalesce(sum(greatest(libras,  0)), 0)
+  )
+  from public.movimientos_caja
+  where debe is not null
+    and operacion <> 'OPERACION?';
+$$;
+
+comment on function public.caja_en_calle() is
+  'Dinero con repartidor asignado ("en la calle"), por moneda. Solo suman los valores '
+  'positivos, como en la planilla. Sin parámetro de fecha a propósito: lo que está '
+  'afuera está afuera, no depende del período que se esté mirando en pantalla.';
+
+-- El índice hace que la consulta mire solo las filas con repartidor en vez de recorrer
+-- la tabla entera. Son una minoría, así que va parcial.
+create index if not exists movimientos_caja_debe_idx
+  on public.movimientos_caja (debe)
+  where debe is not null;

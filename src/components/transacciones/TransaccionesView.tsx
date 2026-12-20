@@ -1,11 +1,15 @@
 'use client'
-import { useEffect, useMemo, useState, useTransition } from 'react'
+import { Fragment, useEffect, useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { PLANILLA_ACTIVA } from '@/lib/planilla'
 import FiltroClientes from './FiltroClientes'
 import { SIN_EXTERNA } from '@/lib/consultas/transacciones'
 import { referenciaVisible } from '@/lib/referencia'
+import {
+  describirArqueo, horaArgentina, marcasDeArqueo, TAG_ARQUEO,
+  type ArqueoEnGrilla, type EstadoArqueo,
+} from '@/lib/arqueo'
 
 type Mov = {
   id: string; fecha: string; cliente: string | null; operacion: string; monto: number
@@ -86,7 +90,7 @@ type Totales = { pesos: number; dolares: number }
 /** Los parámetros que este listado maneja en la URL. Lo demás no se toca al navegar. */
 const MIOS = ['desde', 'hasta', 'pagina', 'cli', 'tipo', 'op', 'notas', 'autor', 'monto', 'propio', 'externo', 'saldo'] as const
 
-export default function TransaccionesView({ movimientos, saldos = {}, verSaldo = false, puedeEditar, desde, hasta, total, pagina, totalPaginas, filtros, totales, hayFiltro, clientes, clientesSel, ruta = '/dashboard/inicio', pref = 't' }: {
+export default function TransaccionesView({ movimientos, saldos = {}, verSaldo = false, arqueos = [], puedeEditar, desde, hasta, total, pagina, totalPaginas, filtros, totales, hayFiltro, clientes, clientesSel, ruta = '/dashboard/inicio', pref = 't' }: {
   movimientos: Mov[]; puedeEditar: boolean; desde: string; hasta: string
   /**
    * Saldo de CAJA después de cada movimiento, por id (17/12/2026).
@@ -104,6 +108,11 @@ export default function TransaccionesView({ movimientos, saldos = {}, verSaldo =
   saldos?: Record<string, { pesos: number; dolares: number }>
   /** Si la grilla está en modo saldo: ordenada por fecha y con las dos columnas. */
   verSaldo?: boolean
+  /**
+   * Los arqueos recientes, para marcar en la grilla hasta dónde está la caja cerrada
+   * (pedido del 18/12/2026: "revisar movimientos para atrás desde un lugar de éxito").
+   */
+  arqueos?: ArqueoEnGrilla[]
   total: number; pagina: number; totalPaginas: number; filtros: Filtros; totales: Totales
   /**
    * Si hay algún filtro POR COLUMNA aplicado (lo calcula el servidor, en
@@ -163,39 +172,47 @@ export default function TransaccionesView({ movimientos, saldos = {}, verSaldo =
       : ''
     if (!confirm(`¿Eliminar el movimiento?\n\n${desc}${extra}`)) return
     setBorrando(m.id); setErrorBorrar(''); setAvisoPlanilla('')
-    const res = await fetch(`/api/movimientos-caja/${m.id}`, { method: 'DELETE' })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      setErrorBorrar(data.error ?? `Error ${res.status}`)
+    // Si el pedido no llega a contestar, la promesa se rechaza y la fila se queda en "…"
+    // para siempre, sin mensaje (pasó en el arqueo el 20/12/2026). Acá es peor que en un
+    // guardado: el borrado pudo haberse hecho igual, y quien no sabe si se borró vuelve a
+    // intentarlo. Por eso el `finally` y el aviso que manda a refrescar antes de repetir.
+    try {
+      const res = await fetch(`/api/movimientos-caja/${m.id}`, { method: 'DELETE' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setErrorBorrar(data.error ?? `Error ${res.status}`)
+        return
+      }
+      // Resultado de la limpieza espejada en el origen externo de datos.
+      const AVISOS: Record<string, string> = {
+        no_encontrada: 'Se borró del sistema, pero el registro no se encontró en el origen externo (¿ya lo habías borrado allá?). Verificalo para que la próxima sincronización no lo traiga de vuelta.',
+        multiple: `Se borró del sistema, pero hay ${data.candidatas ?? 'varios'} registros iguales en el origen externo y no se puede elegir solo: borrá el correcto a mano.`,
+        error: `Se borró del sistema, pero falló la limpieza en el origen externo: ${data.warning ?? 'error desconocido'}. Borralo a mano.`,
+        deshabilitado: 'Se borró del sistema. La limpieza automática en el origen externo está deshabilitada en este entorno.',
+      }
+      // Sin menciones a la planilla el aviso NO se calla del todo: mientras la
+      // sincronización siga corriendo, una limpieza fallida hace que el movimiento
+      // reaparezca solo, y el operador tiene que poder anticiparlo. Se le dice qué esperar,
+      // sin nombrar el sistema externo. 'deshabilitado' sí se omite: ahí no hay riesgo de
+      // que vuelva, simplemente no se tocó nada afuera.
+      const NEUTRO = 'Se borró del sistema. Verificá en unos minutos que no reaparezca en la lista; si vuelve, avisale al administrador.'
+      const avisos: string[] = []
+      if (data.planilla && data.planilla !== 'ok') {
+        avisos.push(
+          PLANILLA_ACTIVA ? (AVISOS[data.planilla] ?? '')
+            : (data.planilla === 'deshabilitado' ? '' : NEUTRO)
+        )
+      }
+      // Si la pata de cuenta corriente no se pudo borrar, el saldo del cliente queda mal.
+      // Es lo más grave que puede pasar acá, así que se avisa siempre.
+      if (data.aviso_cta_cte) avisos.push(data.aviso_cta_cte)
+      setAvisoPlanilla(avisos.filter(Boolean).join(' '))
+      router.refresh()
+    } catch {
+      setErrorBorrar('Se cortó la conexión al borrar. Actualizá la lista para ver si el movimiento se borró antes de volver a intentarlo.')
+    } finally {
       setBorrando(null)
-      return
     }
-    // Resultado de la limpieza espejada en el origen externo de datos.
-    const AVISOS: Record<string, string> = {
-      no_encontrada: 'Se borró del sistema, pero el registro no se encontró en el origen externo (¿ya lo habías borrado allá?). Verificalo para que la próxima sincronización no lo traiga de vuelta.',
-      multiple: `Se borró del sistema, pero hay ${data.candidatas ?? 'varios'} registros iguales en el origen externo y no se puede elegir solo: borrá el correcto a mano.`,
-      error: `Se borró del sistema, pero falló la limpieza en el origen externo: ${data.warning ?? 'error desconocido'}. Borralo a mano.`,
-      deshabilitado: 'Se borró del sistema. La limpieza automática en el origen externo está deshabilitada en este entorno.',
-    }
-    // Sin menciones a la planilla el aviso NO se calla del todo: mientras la
-    // sincronización siga corriendo, una limpieza fallida hace que el movimiento
-    // reaparezca solo, y el operador tiene que poder anticiparlo. Se le dice qué esperar,
-    // sin nombrar el sistema externo. 'deshabilitado' sí se omite: ahí no hay riesgo de
-    // que vuelva, simplemente no se tocó nada afuera.
-    const NEUTRO = 'Se borró del sistema. Verificá en unos minutos que no reaparezca en la lista; si vuelve, avisale al administrador.'
-    const avisos: string[] = []
-    if (data.planilla && data.planilla !== 'ok') {
-      avisos.push(
-        PLANILLA_ACTIVA ? (AVISOS[data.planilla] ?? '')
-          : (data.planilla === 'deshabilitado' ? '' : NEUTRO)
-      )
-    }
-    // Si la pata de cuenta corriente no se pudo borrar, el saldo del cliente queda mal.
-    // Es lo más grave que puede pasar acá, así que se avisa siempre.
-    if (data.aviso_cta_cte) avisos.push(data.aviso_cta_cte)
-    setAvisoPlanilla(avisos.filter(Boolean).join(' '))
-    setBorrando(null)
-    router.refresh()
   }
 
   // Columnas de impacto presentes en la página cargada.
@@ -260,6 +277,11 @@ export default function TransaccionesView({ movimientos, saldos = {}, verSaldo =
   // dos celdas sueltas a la derecha. Es el mismo descuido que ya apareció en la tabla de
   // Origen el 17/12/2026 — al sumar columnas hay que buscar los colSpan.
   const ncols = 11 + cols.length + (puedeEditar ? 1 : 0) + (verSaldo ? 2 : 0)
+
+  // Dónde cae cada marca de caja cerrada dentro de las filas a la vista. Se recalcula
+  // cuando cambian las filas: con otro filtro, otra página u otro orden, las posiciones
+  // son otras.
+  const marcas = useMemo(() => marcasDeArqueo(filtrados, arqueos), [filtrados, arqueos])
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
@@ -490,8 +512,26 @@ export default function TransaccionesView({ movimientos, saldos = {}, verSaldo =
               </tr>
             </thead>
             <tbody>
-              {filtrados.map(m => (
-                <tr key={m.id}>
+              {filtrados.map((m, i) => (
+                <Fragment key={m.id}>
+                {/* La marca de caja cerrada. Lo que queda POR DEBAJO de esta línea ya
+                    estaba arqueado: es el punto desde el cual conviene revisar para
+                    atrás cuando algo no cuadra (pedido del 18/12/2026). */}
+                {(marcas.get(i) ?? []).map(a => (
+                  <tr key={`arq-${a.id}`} className="tx-arqueo">
+                    <td colSpan={ncols}>
+                      <span className="tx-arqueo-lbl">
+                        🔒 Caja cerrada — {fmtFecha(a.fecha)} {horaArgentina(a.momento)} hs
+                        {' · '}<span className={`tag ${TAG_ARQUEO[a.estado] ?? 'tag-gray'}`}>
+                          {describirArqueo(a.estado as EstadoArqueo)}
+                        </span>
+                        {' · '}{a.usuario_nombre}
+                        <span className="tx-arqueo-nota">todo lo de abajo ya estaba arqueado</span>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+                <tr>
                   <td style={{ color: 'var(--muted)' }}>{fmtFecha(m.fecha)}</td>
                   {/* Op: C = operación común, T = transferencia. La T va marcada y la C en
                       gris claro — las transferencias se cuentan con otra regla en Ganancias
@@ -573,6 +613,7 @@ export default function TransaccionesView({ movimientos, saldos = {}, verSaldo =
                     </td>
                   )}
                 </tr>
+                </Fragment>
               ))}
               {filtrados.length === 0 && (
                 <tr><td colSpan={ncols} style={{ textAlign: 'center', padding: 20, color: 'var(--muted)' }}>Sin movimientos que coincidan con el filtro.</td></tr>

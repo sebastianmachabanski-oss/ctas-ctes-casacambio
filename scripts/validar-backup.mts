@@ -81,6 +81,9 @@ console.log('\n── Y se puede volver desde él ──────────
     `cheques va ${pos('cheques')}, cheques_eventos va ${pos('cheques_eventos')}`)
   assert(pos('cuentas_corrientes') < pos('diario'),
     'y las cuentas antes que el diario')
+  assert(pos('arqueos') < pos('arqueos_moneda'),
+    'y los arqueos antes que su detalle por moneda',
+    `arqueos va ${pos('arqueos')}, arqueos_moneda va ${pos('arqueos_moneda')}`)
 }
 
 console.log(`\n${ok} OK, ${fallidas} fallidas\n`)

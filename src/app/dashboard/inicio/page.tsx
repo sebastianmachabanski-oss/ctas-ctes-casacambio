@@ -24,18 +24,6 @@ export const dynamic = 'force-dynamic'
 // solo suman los valores POSITIVOS.
 const COLS_CALLE = ['pesos', 'cheques', 'dolares', 'euros', 'reales', 'usdt', 'libras'] as const
 
-async function traerTodo<T>(fetchPage: (from: number, to: number) => Promise<T[]>): Promise<T[]> {
-  const PAGE = 1000
-  const acc: T[] = []
-  for (let from = 0; ; from += PAGE) {
-    const page = await fetchPage(from, from + PAGE - 1)
-    if (!page.length) break
-    acc.push(...page)
-    if (page.length < PAGE) break
-  }
-  return acc
-}
-
 // Período elegido en el tablero → rango de fechas (hoy en huso de Argentina).
 function hoyArgentina(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date())
@@ -92,16 +80,21 @@ export default async function InicioPage({
   const t = (totalesData ?? {}) as Record<string, number>
 
   // 2) Total en calle por moneda (solo positivos).
-  const calleRows = await traerTodo<Record<string, number>>(async (from, to) => {
-    const { data } = await supabase.from('movimientos_caja')
-      .select('pesos,cheques,dolares,euros,reales,usdt,libras')
-      .not('debe', 'is', null)
-      .neq('operacion', 'OPERACION?')
-      .range(from, to)
-    return (data ?? []) as any[]
-  })
+  //
+  // Lo suma Postgres en una consulta. Antes se traían las filas de a 1.000 y se sumaban
+  // acá: decenas de viajes contra la base en cada carga de la pantalla operativa, que es
+  // la que más se abre. El arqueo usa EL MISMO `caja_en_calle`, y eso importa — si cada
+  // uno lo calculara por su lado, un día las tarjetas y el arqueo dirían cosas distintas
+  // y nadie sabría cuál creer.
+  //
+  // SI ESTA CONSULTA FALLA, LA PANTALLA NO MUESTRA NÚMEROS.
+  // Sin la calle, el "saldo en caja" daría igual al total de la moneda: un número
+  // perfectamente creíble y perfectamente equivocado, justo el que se usa para contar
+  // la plata. Entre un cartel de error y un importe mal, va el cartel.
+  const { data: calleData, error: errCalle } = await (supabase as any).rpc('caja_en_calle')
+  const calleRpc = (calleData ?? {}) as Record<string, number>
   const calle: Record<string, number> = {}
-  for (const col of COLS_CALLE) calle[col] = calleRows.reduce((s, m) => s + Math.max(0, m[col] ?? 0), 0)
+  for (const col of COLS_CALLE) calle[col] = Number(calleRpc[col]) || 0
 
   // 3) El listado de transacciones, con sus propios filtros y su propia paginación.
   const tx = await traerTransacciones(supabase, {
@@ -111,6 +104,22 @@ export default async function InicioPage({
     propio: searchParams.tpropio, externo: searchParams.texterno,
     saldo: searchParams.tsaldo,
   })
+
+  // 4) Los arqueos recientes: la línea de "última vez que se cerró la caja" arriba y las
+  //    marcas dentro del listado.
+  //
+  //    Si la tabla todavía no existe —la migración se corre a mano en el editor de
+  //    Supabase— la consulta falla, y eso NO puede tumbar la pantalla operativa: sin
+  //    arqueos la pantalla es exactamente la de antes.
+  const { data: arqueosData } = await (supabase as any)
+    .from('arqueos')
+    .select('id, fecha, momento, estado, usuario_nombre')
+    .order('fecha', { ascending: false })
+    .order('momento', { ascending: false })
+    .limit(120)
+  const arqueos = (arqueosData ?? []) as {
+    id: string; fecha: string; momento: string; estado: string; usuario_nombre: string
+  }[]
 
   // "Saldo en caja" = valor en la moneda (el número grande de la tarjeta, del período
   // elegido) − calle: el efectivo físico que debería haber en la caja (fila "Saldo en
@@ -133,12 +142,25 @@ export default async function InicioPage({
           (11/9/2026). El refresco conserva filtros, página y scroll. */}
       <RefrescoAutomatico segundos={60} />
 
+      {errCalle ? (
+        <div className="px-4 md:px-6 pt-3">
+          <div className="card p-6 text-center text-red-600 text-sm">
+            No se pudieron calcular los saldos de caja: {errCalle.message}.
+            <div style={{ color: 'var(--muted)', marginTop: 6 }}>
+              Los importes no se muestran para no dar un número equivocado. El listado de
+              abajo sigue siendo correcto.
+            </div>
+          </div>
+        </div>
+      ) : (
       <TableroInicio
         kpis={kpis}
         periodo={(PERIODOS as readonly string[]).includes(p) ? p : ''}
         rDesde={searchParams.desde ?? ''}
         rHasta={searchParams.hasta ?? ''}
+        ultimoArqueo={arqueos[0] ?? null}
       />
+      )}
 
       {/* El listado arranca donde estaba la banda de cotizaciones, que se mudó a la barra
           superior (10/9/2026): es la razón de ser de la pantalla y tiene que verse sin
@@ -161,6 +183,7 @@ export default async function InicioPage({
             movimientos={tx.movimientos}
             saldos={tx.saldos}
             verSaldo={tx.verSaldo}
+            arqueos={arqueos}
             puedeEditar={esAdmin(profile.rol)}
             desde={tx.desde}
             hasta={tx.hasta}
