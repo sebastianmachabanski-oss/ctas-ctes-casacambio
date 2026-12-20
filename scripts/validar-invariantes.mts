@@ -181,5 +181,24 @@ console.log('\n── Un cajón que se dibuja se tiene que poder abrir ───
     culpables.length ? `sin cfg-open: ${culpables.join(', ')}` : '')
 }
 
+console.log('\n── Un botón que dice "Guardando…" tiene que volver ──────')
+{
+  // 20/12/2026: el arqueo hacía `await fetch(...)` sin try/catch. Cuando el pedido no
+  // llegó a contestar, la promesa se rechazó, el setGuardando(false) nunca corrió y el
+  // botón quedó en "Guardando…" para siempre, sin un solo mensaje. Pasó en la demo, en
+  // un teléfono. Un fetch que prende un estado de "trabajando" tiene que apagarlo en un
+  // finally: el camino que falla es justo el que nadie prueba.
+  const culpables = archivos('src/components', ['.tsx'])
+    .filter(f => {
+      const t = leer(f)
+      return /setGuardando\(true\)|setEnviando\(true\)|setBorrando\(/.test(t)
+        && t.includes('await fetch(')
+        && !t.includes('} finally {')
+    })
+  assert(culpables.length === 0,
+    'todo componente que se pone en "guardando" y llama a fetch lo apaga en un finally',
+    culpables.length ? `sin finally: ${culpables.join(', ')}` : '')
+}
+
 console.log(`\n${ok} OK, ${fail} fallidas\n`)
 process.exit(fail ? 1 : 0)

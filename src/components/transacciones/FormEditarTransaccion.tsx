@@ -64,33 +64,44 @@ export default function FormEditarTransaccion(
   async function handleGuardar(e: React.FormEvent) {
     e.preventDefault()
     setGuardando(true); setError('')
-    const res = await fetch(`/api/movimientos-caja/${movimiento.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        tipo: f.tipo,
-        fecha: f.fecha, cliente: f.cliente, operacion: f.operacion, propio: f.propio,
-        externo: f.externo, monto: Number(f.monto), cot: f.cot || null,
-        costo_pct: f.costo_pct || null, debe: f.debe, notas: f.notas,
-      }),
-    })
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}))
-      setError(data.error ?? `Error ${res.status}`)
-      setGuardando(false)
-      return
+    // Si el pedido no llega a contestar, la promesa se rechaza y el botón se quedaría en
+    // "Guardando…" para siempre, sin un solo mensaje (pasó en el arqueo el 20/12/2026).
+    // El `finally` lo devuelve pase lo que pase; `navegando` evita el parpadeo del
+    // camino bueno, donde el botón tiene que seguir bloqueado mientras se va de la
+    // pantalla para que nadie lo apriete dos veces.
+    let navegando = false
+    try {
+      const res = await fetch(`/api/movimientos-caja/${movimiento.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tipo: f.tipo,
+          fecha: f.fecha, cliente: f.cliente, operacion: f.operacion, propio: f.propio,
+          externo: f.externo, monto: Number(f.monto), cot: f.cot || null,
+          costo_pct: f.costo_pct || null, debe: f.debe, notas: f.notas,
+        }),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        setError(data.error ?? `Error ${res.status}`)
+        return
+      }
+      // Si la pata de cuenta corriente no se pudo actualizar, el saldo del cliente queda
+      // desfasado. No se puede volver atrás la edición, así que al menos se avisa acá en
+      // vez de mandar al operador de vuelta al listado como si todo hubiera salido bien.
+      const ok = await res.json().catch(() => ({}))
+      if (ok.aviso_cta_cte) {
+        setError(ok.aviso_cta_cte)
+        return
+      }
+      navegando = true
+      router.push('/dashboard/inicio')
+      router.refresh()
+    } catch {
+      setError('Se cortó la conexión al guardar. Verificá en el listado si el cambio quedó aplicado antes de repetirlo.')
+    } finally {
+      if (!navegando) setGuardando(false)
     }
-    // Si la pata de cuenta corriente no se pudo actualizar, el saldo del cliente queda
-    // desfasado. No se puede volver atrás la edición, así que al menos se avisa acá en
-    // vez de mandar al operador de vuelta al listado como si todo hubiera salido bien.
-    const ok = await res.json().catch(() => ({}))
-    if (ok.aviso_cta_cte) {
-      setError(ok.aviso_cta_cte)
-      setGuardando(false)
-      return
-    }
-    router.push('/dashboard/inicio')
-    router.refresh()
   }
 
   return (
