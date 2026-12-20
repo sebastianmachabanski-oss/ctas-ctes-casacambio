@@ -4,7 +4,8 @@ import { esStaff } from '@/lib/roles'
 import { registrarAuditoria } from '@/lib/auditoria'
 import {
   MONEDAS_ARQUEO, SIMBOLO_ARQUEO, estadoDeArqueo, diferenciaDe, describirArqueo,
-  conteoCoherente, sumaDelConteo, type MonedaArqueo, type MonedaContada,
+  conteoCoherente, sumaDelConteo, diaDeCajaArgentina,
+  type MonedaArqueo, type MonedaContada,
 } from '@/lib/arqueo'
 
 /**
@@ -103,9 +104,10 @@ export async function POST(request: Request) {
 
   const body = await request.json().catch(() => ({})) as any
   const notas = typeof body?.notas === 'string' ? body.notas.trim().slice(0, 500) : null
+  // El día de caja va en huso argentino, nunca en UTC: ver `diaDeCajaArgentina`.
   const fecha = typeof body?.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.fecha)
     ? body.fecha
-    : new Date().toISOString().slice(0, 10)
+    : diaDeCajaArgentina()
 
   const saldos = await saldosEnCaja(supabase)
   if ('error' in saldos) {

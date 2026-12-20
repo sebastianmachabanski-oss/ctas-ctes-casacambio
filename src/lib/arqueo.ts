@@ -228,11 +228,32 @@ export function marcasDeArqueo(
   return marcas
 }
 
-/** La hora de un arqueo en huso argentino. `momento` viene en UTC. */
+/**
+ * El día de caja al que pertenece un momento dado.
+ *
+ * EN HUSO ARGENTINO, no en UTC. Argentina va tres horas atrás, así que desde las 21
+ * `toISOString()` ya devuelve el día siguiente: una caja cerrada a las 21:30 del 20
+ * quedaba registrada como la caja del 21, y la del 21 de verdad aparecía como la segunda
+ * del día. Es el mismo criterio que usa la pantalla de Inicio para su "hoy".
+ */
+export function diaDeCajaArgentina(momento: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+  }).format(momento)
+}
+
+/**
+ * La hora de un arqueo en huso argentino. `momento` viene en UTC.
+ *
+ * En 24 horas a propósito: `es-AR` por defecto da "05:47 p. m.", que al lado de la
+ * palabra "hs" quedaba "05:47 p. m. hs" y encima obliga a traducir mentalmente para
+ * compararla con el resto de la app, que es toda de 24.
+ */
 export function horaArgentina(momento: string): string {
   try {
     return new Intl.DateTimeFormat('es-AR', {
-      timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit',
+      timeZone: 'America/Argentina/Buenos_Aires',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
     }).format(new Date(momento))
   } catch { return '' }
 }

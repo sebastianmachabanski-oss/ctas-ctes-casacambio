@@ -8,6 +8,7 @@
 import {
   DENOMINACIONES, MONEDAS_ARQUEO, sumaDelConteo, diferenciaDe, estadoDeArqueo,
   pistaDeDiferencia, conteoCoherente, marcasDeArqueo, describirArqueo, TAG_ARQUEO,
+  diaDeCajaArgentina, horaArgentina,
   type MonedaContada, type ArqueoEnGrilla,
 } from '../src/lib/arqueo'
 
@@ -188,6 +189,26 @@ console.log('\n── Los tres escenarios de la operatoria ───────
     assert(Object.keys(TAG_ARQUEO).length === 3 && TAG_ARQUEO.cuadra === 'tag-green',
       'y hay un color por estado, sin sobrantes', Object.keys(TAG_ARQUEO).join(', '))
   }
+}
+
+console.log('\n── El día y la hora son los de Argentina ──────────────────')
+{
+  // Argentina va tres horas atrás de UTC. Tomar el día con toISOString() hacía que una
+  // caja cerrada de noche quedara con la fecha del día siguiente — y entonces el arqueo
+  // del día siguiente aparecía como el segundo de esa jornada.
+  assert(diaDeCajaArgentina(new Date('2026-12-21T00:30:00Z')) === '2026-12-20',
+    'una caja cerrada 21:30 del 20 es la caja del 20, no la del 21',
+    diaDeCajaArgentina(new Date('2026-12-21T00:30:00Z')))
+  assert(diaDeCajaArgentina(new Date('2026-12-20T19:12:00Z')) === '2026-12-20',
+    'y a las 16:12 del 20 también')
+  assert(diaDeCajaArgentina(new Date('2026-12-20T02:00:00Z')) === '2026-12-19',
+    'a las 23:00 del 19 sigue siendo el 19')
+
+  assert(horaArgentina('2026-12-18T20:47:00Z') === '17:47',
+    'la hora va en 24 horas: "05:47 p. m. hs" se leía mal y no se podía comparar',
+    horaArgentina('2026-12-18T20:47:00Z'))
+  assert(horaArgentina('2026-12-21T00:30:00Z') === '21:30', 'y de noche también')
+  assert(horaArgentina('no es una fecha') === '', 'una fecha rota no rompe la pantalla')
 }
 
 console.log('\n── La marca de caja cerrada en la grilla ──────────────────')
