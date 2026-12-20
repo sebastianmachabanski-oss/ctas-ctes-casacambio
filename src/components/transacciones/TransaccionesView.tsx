@@ -172,39 +172,47 @@ export default function TransaccionesView({ movimientos, saldos = {}, verSaldo =
       : ''
     if (!confirm(`¿Eliminar el movimiento?\n\n${desc}${extra}`)) return
     setBorrando(m.id); setErrorBorrar(''); setAvisoPlanilla('')
-    const res = await fetch(`/api/movimientos-caja/${m.id}`, { method: 'DELETE' })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      setErrorBorrar(data.error ?? `Error ${res.status}`)
+    // Si el pedido no llega a contestar, la promesa se rechaza y la fila se queda en "…"
+    // para siempre, sin mensaje (pasó en el arqueo el 20/12/2026). Acá es peor que en un
+    // guardado: el borrado pudo haberse hecho igual, y quien no sabe si se borró vuelve a
+    // intentarlo. Por eso el `finally` y el aviso que manda a refrescar antes de repetir.
+    try {
+      const res = await fetch(`/api/movimientos-caja/${m.id}`, { method: 'DELETE' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setErrorBorrar(data.error ?? `Error ${res.status}`)
+        return
+      }
+      // Resultado de la limpieza espejada en el origen externo de datos.
+      const AVISOS: Record<string, string> = {
+        no_encontrada: 'Se borró del sistema, pero el registro no se encontró en el origen externo (¿ya lo habías borrado allá?). Verificalo para que la próxima sincronización no lo traiga de vuelta.',
+        multiple: `Se borró del sistema, pero hay ${data.candidatas ?? 'varios'} registros iguales en el origen externo y no se puede elegir solo: borrá el correcto a mano.`,
+        error: `Se borró del sistema, pero falló la limpieza en el origen externo: ${data.warning ?? 'error desconocido'}. Borralo a mano.`,
+        deshabilitado: 'Se borró del sistema. La limpieza automática en el origen externo está deshabilitada en este entorno.',
+      }
+      // Sin menciones a la planilla el aviso NO se calla del todo: mientras la
+      // sincronización siga corriendo, una limpieza fallida hace que el movimiento
+      // reaparezca solo, y el operador tiene que poder anticiparlo. Se le dice qué esperar,
+      // sin nombrar el sistema externo. 'deshabilitado' sí se omite: ahí no hay riesgo de
+      // que vuelva, simplemente no se tocó nada afuera.
+      const NEUTRO = 'Se borró del sistema. Verificá en unos minutos que no reaparezca en la lista; si vuelve, avisale al administrador.'
+      const avisos: string[] = []
+      if (data.planilla && data.planilla !== 'ok') {
+        avisos.push(
+          PLANILLA_ACTIVA ? (AVISOS[data.planilla] ?? '')
+            : (data.planilla === 'deshabilitado' ? '' : NEUTRO)
+        )
+      }
+      // Si la pata de cuenta corriente no se pudo borrar, el saldo del cliente queda mal.
+      // Es lo más grave que puede pasar acá, así que se avisa siempre.
+      if (data.aviso_cta_cte) avisos.push(data.aviso_cta_cte)
+      setAvisoPlanilla(avisos.filter(Boolean).join(' '))
+      router.refresh()
+    } catch {
+      setErrorBorrar('Se cortó la conexión al borrar. Actualizá la lista para ver si el movimiento se borró antes de volver a intentarlo.')
+    } finally {
       setBorrando(null)
-      return
     }
-    // Resultado de la limpieza espejada en el origen externo de datos.
-    const AVISOS: Record<string, string> = {
-      no_encontrada: 'Se borró del sistema, pero el registro no se encontró en el origen externo (¿ya lo habías borrado allá?). Verificalo para que la próxima sincronización no lo traiga de vuelta.',
-      multiple: `Se borró del sistema, pero hay ${data.candidatas ?? 'varios'} registros iguales en el origen externo y no se puede elegir solo: borrá el correcto a mano.`,
-      error: `Se borró del sistema, pero falló la limpieza en el origen externo: ${data.warning ?? 'error desconocido'}. Borralo a mano.`,
-      deshabilitado: 'Se borró del sistema. La limpieza automática en el origen externo está deshabilitada en este entorno.',
-    }
-    // Sin menciones a la planilla el aviso NO se calla del todo: mientras la
-    // sincronización siga corriendo, una limpieza fallida hace que el movimiento
-    // reaparezca solo, y el operador tiene que poder anticiparlo. Se le dice qué esperar,
-    // sin nombrar el sistema externo. 'deshabilitado' sí se omite: ahí no hay riesgo de
-    // que vuelva, simplemente no se tocó nada afuera.
-    const NEUTRO = 'Se borró del sistema. Verificá en unos minutos que no reaparezca en la lista; si vuelve, avisale al administrador.'
-    const avisos: string[] = []
-    if (data.planilla && data.planilla !== 'ok') {
-      avisos.push(
-        PLANILLA_ACTIVA ? (AVISOS[data.planilla] ?? '')
-          : (data.planilla === 'deshabilitado' ? '' : NEUTRO)
-      )
-    }
-    // Si la pata de cuenta corriente no se pudo borrar, el saldo del cliente queda mal.
-    // Es lo más grave que puede pasar acá, así que se avisa siempre.
-    if (data.aviso_cta_cte) avisos.push(data.aviso_cta_cte)
-    setAvisoPlanilla(avisos.filter(Boolean).join(' '))
-    setBorrando(null)
-    router.refresh()
   }
 
   // Columnas de impacto presentes en la página cargada.

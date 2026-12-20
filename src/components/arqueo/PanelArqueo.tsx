@@ -171,6 +171,23 @@ export default function PanelArqueo({ abierto, onCerrar }: {
     ? (resumen.faltan.length > 0 ? 'Guardar así' : 'Guardar con la diferencia')
     : `Las revisé, ${resumen.faltan.length > 1 ? 'están' : 'está'} bien`
 
+  /**
+   * Guardar.
+   *
+   * ── EL BOTÓN TIENE QUE VOLVER SIEMPRE (20/12/2026) ────────────────────────
+   * La primera versión hacía `await fetch(...)` sin try/catch. Si el pedido no llegaba a
+   * contestar —la red del teléfono, la función del servidor cortada a la mitad— la
+   * promesa se rechazaba, el `setGuardando(false)` de abajo NUNCA corría, y el botón se
+   * quedaba en "Guardando…" para siempre, sin un solo mensaje. Pasó en la demo.
+   *
+   * Dos cosas lo evitan: el `finally`, que devuelve el botón pase lo que pase, y el
+   * corte por tiempo, porque un `fetch` sin plazo puede esperar minutos.
+   *
+   * ── Y EL MENSAJE TIENE QUE DECIR QUÉ HACER ────────────────────────────────
+   * Cuando no se sabe si llegó, no se puede decir "volvé a intentar" sin más: el arqueo
+   * pudo haberse guardado igual y el segundo intento deja dos. Por eso el aviso manda a
+   * mirar Inicio antes de repetir.
+   */
   async function guardar() {
     setGuardando(true); setError(null); setPreguntando(false)
     const monedas: Record<string, { contado: number | null; detalle: Conteo | null }> = {}
@@ -179,16 +196,33 @@ export default function PanelArqueo({ abierto, onCerrar }: {
       const tiene = c && Object.keys(c).length > 0
       monedas[m] = { contado: contadoDe(m), detalle: tiene ? c : null }
     }
-    const res = await fetch('/api/arqueos', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ monedas, notas: notas.trim() || null }),
-    })
-    const json = await res.json().catch(() => ({}))
-    setGuardando(false)
-    if (!res.ok) { setError(json?.error ?? 'No se pudo guardar el arqueo'); return }
-    onCerrar()
-    router.refresh()
+
+    const corte = new AbortController()
+    const reloj = setTimeout(() => corte.abort(), 30_000)
+    try {
+      const res = await fetch('/api/arqueos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ monedas, notas: notas.trim() || null }),
+        signal: corte.signal,
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(json?.error ?? `No se pudo guardar el arqueo (error ${res.status}).`)
+        return
+      }
+      onCerrar()
+      router.refresh()
+    } catch (e) {
+      setError(
+        (e as Error)?.name === 'AbortError'
+          ? 'El servidor tardó demasiado y no contestó. Fijate en Inicio si el arqueo quedó guardado antes de hacer otro.'
+          : 'Se cortó la conexión al guardar. Fijate en Inicio si el arqueo quedó guardado antes de hacer otro.',
+      )
+    } finally {
+      clearTimeout(reloj)
+      setGuardando(false)
+    }
   }
 
   return (
@@ -309,12 +343,6 @@ export default function PanelArqueo({ abierto, onCerrar }: {
               placeholder="Opcional: qué se revisó, qué quedó pendiente…" maxLength={500} />
           </div>
 
-          {error && (
-            <div className="card" style={{ padding: '10px 14px', fontSize: 12.5, borderLeft: '3px solid var(--warn-ink)', marginBottom: 10 }}>
-              {error}
-            </div>
-          )}
-
           {/* Cuánto se lleva cargado. Lo que hay que CONTESTAR —falta una moneda, hay
               diferencia— ya no vive acá: va en el pop-up de antes de guardar, porque como
               párrafo al pie de una lista larga se leía como información y no como una
@@ -327,6 +355,12 @@ export default function PanelArqueo({ abierto, onCerrar }: {
               Un arqueo no se puede borrar ni editar: si quedó mal, se hace otro.
             </div>
           </div>
+
+          {error && (
+            <div className="card" style={{ padding: '10px 14px', fontSize: 12.5, lineHeight: 1.55, borderLeft: '3px solid var(--warn-ink)', marginBottom: 10 }}>
+              {error}
+            </div>
+          )}
 
           <button className="btn-primary" disabled={guardando} onClick={intentarGuardar}>
             {guardando ? 'Guardando…' : 'Guardar arqueo'}
