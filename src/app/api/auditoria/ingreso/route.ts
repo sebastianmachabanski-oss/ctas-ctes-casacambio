@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
 import { createClient, createAdminClient } from '@/lib/supabase/server'
-import { registrarAuditoria } from '@/lib/auditoria'
 
 /**
  * Deja constancia de que alguien entró al sistema.
@@ -52,14 +51,31 @@ export async function POST() {
   if (reciente && reciente.length > 0) return NextResponse.json({ ok: true, repetido: true })
 
   const nombre = (perfil as any)?.nombre || user.email || 'sin nombre'
-  await registrarAuditoria(admin, {
+
+  /**
+   * Se inserta acá y no con `registrarAuditoria` A PROPÓSITO.
+   *
+   * Esa función se traga sus propios errores —escribe en la consola del servidor y
+   * sigue—, que es lo correcto cuando audita una operación de plata: si falla la línea de
+   * auditoría, el alta igual tiene que terminar. Pero acá la línea ES la operación. Si no
+   * se puede escribir, no hay nada que proteger y sí hay algo que decir, y el 24/12/2026
+   * se perdió un rato largo justamente porque no había forma de ver por qué no aparecía.
+   */
+  const { error } = await admin.from('auditoria').insert({
+    usuario_id: user.id,
+    usuario_nombre: nombre,
+    usuario_rol: (perfil as any)?.rol ?? null,
+    actor: 'usuario',
     accion: 'login',
     entidad: 'profiles',
-    usuarioId: user.id,
-    usuarioNombre: nombre,
-    usuarioRol: (perfil as any)?.rol ?? null,
     resumen: `${nombre} entró al sistema`,
   })
+  if (error) {
+    return NextResponse.json(
+      { error: `No se pudo registrar el ingreso: ${error.message}` },
+      { status: 500 },
+    )
+  }
 
   return NextResponse.json({ ok: true })
 }
