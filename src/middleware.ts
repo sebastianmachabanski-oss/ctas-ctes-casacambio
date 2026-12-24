@@ -37,8 +37,17 @@ export async function middleware(request: NextRequest) {
     return supabaseResponse
   }
 
-  // Requiere autenticación
-  if (!user) return NextResponse.redirect(new URL('/login', request.url))
+  // Requiere autenticación.
+  //
+  // Para /api la respuesta correcta es 401, NO un redirect a /login. Quien llama ahí es
+  // código, no una persona: el 302 se sigue solo y devuelve el HTML del login con estado
+  // 200, así que el que llamó cree que salió todo bien. Así falló en silencio el registro
+  // de ingreso el 24/12/2026 — no había error en ningún lado, simplemente no se escribía.
+  if (!user) {
+    return pathname.startsWith('/api/')
+      ? NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+      : NextResponse.redirect(new URL('/login', request.url))
+  }
 
   // Usar service role para evitar problemas de RLS recursiva
   const admin = createClient(
@@ -55,7 +64,13 @@ export async function middleware(request: NextRequest) {
   }
 
   // Forzar cambio de clave — solo se puede ir a /dashboard/mi-cuenta
-  if (profile.debe_cambiar_clave && !pathname.startsWith('/dashboard/mi-cuenta')) {
+  // El registro del ingreso queda afuera de esta guarda: a quien le toca cambiar la
+  // clave igual entró, y eso es lo que la línea de auditoría tiene que reflejar. Sin la
+  // excepción, el pedido se redirige y el ingreso no queda registrado para nadie que
+  // tenga la clave vencida — que son, justamente, los usuarios nuevos.
+  if (profile.debe_cambiar_clave
+      && !pathname.startsWith('/dashboard/mi-cuenta')
+      && pathname !== '/api/auditoria/ingreso') {
     return NextResponse.redirect(new URL('/dashboard/mi-cuenta?forzado=1', request.url))
   }
 
