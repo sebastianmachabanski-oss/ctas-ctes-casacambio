@@ -822,3 +822,39 @@ como haber comprado regalado.
 **Paquete "arranque" sugerido:** 6.1 + 2.1 + 1.1 + 1.4 ≈ **18 a 25 h** — cubre
 exportación, comprobante, auditoría y backup automático. Es la oferta más fácil de
 cerrar porque cada ítem se explica en una frase.
+
+
+## 8. El registro de ingresos (24/12/2026)
+
+Salió de una pregunta práctica: se le pasó el acceso a la demo a un interesado y hacía
+falta saber si entraba.
+
+**Lo que se encontró**: la pantalla de Auditoría ofrecía desde siempre los filtros
+"Ingreso al sistema" e "Ingreso fallido", y `AccionAuditoria` incluía `login` y
+`login_fallido`, pero **nadie escribía esas líneas**. Los filtros no podían devolver nada.
+Pasó desapercibido porque en la base de demo sí hay filas de esas: las siembra
+`sembrar-auditoria-demo.mts`, así que la pantalla se veía poblada.
+
+**Hecho**: `login`. Lo escribe `src/app/api/auditoria/ingreso/route.ts`, al que llama la
+pantalla de ingreso después de entrar. Dos decisiones que no son obvias:
+
+- **Quién entró lo dice el servidor**, leyendo la sesión de la cookie. Del navegador no se
+  acepta ningún dato: si el nombre viniera en el cuerpo del pedido, cualquiera podría
+  dejar escrito que entró otra persona, y un registro de auditoría falsificable es peor
+  que no tenerlo, porque da confianza sin fundamento.
+- **Escribe con la clave de servicio**, porque la policy de INSERT de `auditoria` pide
+  `es_staff()` y un usuario con rol cliente no puede insertar su propia línea — y es de
+  los que más interesa saber cuándo entran. La identidad ya quedó verificada contra la
+  sesión real, así que la clave de servicio solo saltea la policy, no decide nada.
+
+No hizo falta migración: `login` ya estaba en el CHECK de `auditoria.accion`.
+
+### 8.1. Ingresos fallidos — **pendiente**
+
+`login_fallido` sigue sin nadie que lo escriba. No se hizo junto con el anterior porque un
+intento fallido no tiene sesión: el endpoint tendría que aceptar escrituras sin
+autenticar, y eso es superficie nueva en una app que maneja plata. Se puede acotar
+—límite por usuario y por tiempo, longitud máxima— pero es una decisión aparte y no se
+tomó al pasar.
+
+Mientras tanto el filtro "Ingreso fallido" existe y no devuelve nada, salvo en la demo.

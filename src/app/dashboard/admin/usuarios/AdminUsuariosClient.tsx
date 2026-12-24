@@ -74,41 +74,55 @@ export default function AdminUsuariosClient({ usuariosIniciales, cuentas, miId, 
 
   async function handleCrear(e: React.FormEvent) {
     e.preventDefault(); setLoading(true); setError(null); setDebugInfo(null)
-    const res = await fetch('/api/admin/usuarios', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form),
-    })
-    const data = await res.json()
-    setLoading(false)
-    if (!res.ok) {
-      setError(data.error)
-      setDebugInfo(data.debug ? JSON.stringify(data.debug, null, 2) : null)
-      return
+    // El `finally` es lo que devuelve el botón cuando el pedido se rechaza en vez de
+    // contestar: sin él quedaba en "Creando…" para siempre y sin mensaje.
+    try {
+      const res = await fetch('/api/admin/usuarios', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setError(data.error)
+        setDebugInfo(data.debug ? JSON.stringify(data.debug, null, 2) : null)
+        return
+      }
+      setClaveMsg(data.clave_inicial)
+      // La lista se actualiza YA, aunque el modal siga abierto mostrando la clave inicial:
+      // al cerrarlo el usuario nuevo ya está en la tabla, sin recargar a mano.
+      router.refresh()
+    } catch {
+      // Puede haberse creado igual: el aviso manda a mirar antes de repetir, porque el
+      // segundo intento contra un usuario que ya existe falla y confunde más.
+      setError('Se cortó la conexión. Actualizá la lista para ver si el usuario se creó antes de volver a intentarlo.')
+    } finally {
+      setLoading(false)
     }
-    setClaveMsg(data.clave_inicial)
-    // La lista se actualiza YA, aunque el modal siga abierto mostrando la clave inicial:
-    // al cerrarlo el usuario nuevo ya está en la tabla, sin recargar a mano.
-    router.refresh()
   }
 
   async function handleEditar(e: React.FormEvent) {
     e.preventDefault(); setLoading(true); setError(null)
-    const res = await fetch(`/api/admin/usuarios/${editando!.id}`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        nombre: form.nombre, rol: form.rol,
-        cuenta_cte: form.rol === 'cliente' ? form.cuenta_cte : null,
-        telefono: form.telefono || null, notas: form.notas || null,
-      }),
-    })
-    const data = await res.json()
-    setLoading(false)
-    if (!res.ok) { setError(data.error); return }
-    setUsuarios(prev => prev.map(u => u.id === editando!.id
-      ? { ...u, nombre: form.nombre, rol: form.rol, cuenta_cte: form.rol === 'cliente' ? form.cuenta_cte : null, telefono: form.telefono || null, notas: form.notas || null }
-      : u))
-    setModal(null)
-    router.refresh()
+    try {
+      const res = await fetch(`/api/admin/usuarios/${editando!.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nombre: form.nombre, rol: form.rol,
+          cuenta_cte: form.rol === 'cliente' ? form.cuenta_cte : null,
+          telefono: form.telefono || null, notas: form.notas || null,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) { setError(data.error); return }
+      setUsuarios(prev => prev.map(u => u.id === editando!.id
+        ? { ...u, nombre: form.nombre, rol: form.rol, cuenta_cte: form.rol === 'cliente' ? form.cuenta_cte : null, telefono: form.telefono || null, notas: form.notas || null }
+        : u))
+      setModal(null)
+      router.refresh()
+    } catch {
+      setError('Se cortó la conexión. Actualizá la lista para ver si el cambio quedó aplicado antes de repetirlo.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   async function restablecerClave(u: Usuario) {
