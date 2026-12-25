@@ -849,28 +849,37 @@ no lo registra nos perdemos esa información"*.
 
 En el middleware no se escapa, porque corre en cada pedido. Decisiones:
 
-- **Una línea por cada ingreso**, entendido como volver después de 30 minutos sin
-  actividad. Con la clave guardada en el navegador no existe un evento de "login": la
-  persona simplemente abre la aplicación, así que hay que definir cuándo eso cuenta como
-  entrar de nuevo. Es la misma definición que usa cualquier medidor de visitas y da lo
-  que uno esperaría: quien trabaja toda la mañana deja una línea, no doscientas; quien
-  vuelve después del mediodía deja otra. (Primero se hizo una por día, y el usuario pidió
-  el cambio el 25/12/2026: así se perdía la vuelta de la tarde.)
-- **Cookie más consulta.** La cookie mide la inactividad —se renueva en cada pedido, así
-  que mientras la persona navegue nunca vence— y evita ir a la base. La consulta la
-  respalda, para cuando la cookie no está: navegación privada, cookies borradas, dos
-  pedidos en paralelo al abrir.
-- **Va después de todas las guardas**, sobre el camino que de verdad entra: antes, los
-  redirects perderían la cookie y escribirían de más.
+- **Lo que se registra es la SESIÓN, no la visita.** Costó dos intentos llegar acá. El
+  primero escribía desde la pantalla de ingreso, y solo quedaba quien completaba el
+  formulario. El segundo contó "visitas" por inactividad, que mide el uso y no la sesión.
+  El usuario lo acotó el 25/12/2026: *"lo que quiero representar es cuando abre sesión.
+  Debería registrar también cuando la cierra. Más allá que sea ingresando credenciales o
+  con las credenciales guardadas"*.
+- **Se detecta por el identificador de sesión que viaja en el token.** Cambia cuando
+  Supabase crea una sesión nueva, o sea cuando alguien se autenticó de verdad — da lo
+  mismo si tipeó la clave o se la puso el navegador, que era el punto. Mientras la sesión
+  siga viva, abrir y cerrar la aplicación no genera línea nueva, porque no hubo sesión
+  nueva.
+- **El cierre lo dispara el botón Salir**, no el middleware: después de cerrar no hay más
+  pedidos, así que hay que anotarlo antes. Lo escribe `/api/auditoria/cierre`.
 - **Si la escritura falla, el sistema se usa igual.** Es un registro, no una barrera.
 - **Escribe con la clave de servicio**, porque la policy de INSERT de `auditoria` pide
   `es_staff()` y un usuario con rol cliente no puede insertar su propia línea — y es de
-  los que más interesa saber cuándo entran. El middleware ya tenía ese cliente.
+  los que más interesa saber cuándo entran.
 
-Lo que mide es el INGRESO, no el tecleo de la contraseña. Quien quiera el segundo lo tiene en
-`auth.users.last_sign_in_at`, que mantiene Supabase.
+**Dos cosas que hay que saber al leer el registro:**
 
-No hizo falta migración: `login` ya estaba en el CHECK de `auditoria.accion`.
+1. **Un `login` sin su `logout` NO quiere decir que la persona siga adentro.** Solo se
+   registra el cierre por el botón: quien cierra el navegador, apaga la máquina o deja la
+   sesión hasta que caduca no deja línea, porque no hay nada que la dispare.
+2. **Las sesiones de Supabase no vencen solas** mientras se usen. Si alguien entra todos
+   los días desde el mismo navegador, puede pasar semanas sin abrir una sesión nueva — y
+   entonces no hay líneas nuevas, con razón. Para que "abrió sesión" sea un evento diario
+   hay que ponerle un vencimiento por inactividad a las sesiones, en Supabase:
+   Authentication → Sessions. Es además mejor práctica para un sistema que maneja plata.
+
+`login` ya estaba en el CHECK de `auditoria.accion`; `logout` lo agrega
+`migrations/2026-12-25_auditoria_logout.sql`.
 
 ### 8.1. Ingresos fallidos — **pendiente**
 

@@ -4,6 +4,29 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { esAdmin } from '@/lib/roles'
 import { rutaActiva } from '@/lib/configuracion'
 
+/**
+ * El identificador de la sesión, sacado del token de acceso.
+ *
+ * El token es un JWT: tres partes separadas por punto, la del medio es el contenido en
+ * base64url. Acá SOLO se lee —no se valida nada—, porque la validación ya la hizo
+ * `getUser()` contra Supabase unas líneas más abajo. Si el formato no es el esperado
+ * devuelve null y no se registra: es preferible perder una línea de auditoría a romper
+ * la navegación de todo el sistema por un token raro.
+ *
+ * Se decodifica a mano con `atob` porque el middleware corre en el runtime Edge, donde
+ * no existe `Buffer`.
+ */
+function idDeSesion(token: string | undefined): string | null {
+  if (!token) return null
+  try {
+    const cuerpo = token.split('.')[1]
+    if (!cuerpo) return null
+    const json = atob(cuerpo.replace(/-/g, '+').replace(/_/g, '/'))
+    const claims = JSON.parse(json)
+    return typeof claims?.session_id === 'string' ? claims.session_id : null
+  } catch { return null }
+}
+
 export async function middleware(request: NextRequest) {
   // Las funciones de Netlify (p.ej. sync-background) manejan su propia autenticación
   // —el cron valida SYNC_SECRET— y no deben pasar por el redirect a /login.
@@ -87,47 +110,40 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/dashboard', request.url))
   }
 
-  // ── CADA VEZ QUE ALGUIEN INGRESA ──────────────────────────────────────────
+  // ── APERTURA DE SESIÓN ────────────────────────────────────────────────────
   //
-  // Se registra el INGRESO, no el tecleo de la contraseña.
+  // Se registra cuándo se ABRE una sesión, no cuándo se abre la aplicación. Son cosas
+  // distintas y la diferencia costó dos intentos:
   //
-  // La primera versión (24/12/2026) escribía la línea desde la pantalla de ingreso, o
-  // sea solo cuando alguien completaba el formulario. Pero la sesión queda abierta en el
-  // navegador: el usuario abre la app al otro día y entra directo, sin pasar por ahí.
-  // Con ese diseño, de alguien que usa el sistema todos los días quedaba una línea cada
-  // varias semanas —cuando se le vencía la sesión—, y la pantalla de Auditoría decía
-  // justo lo contrario de lo que pasaba.
+  //   24/12  la línea la escribía la pantalla de ingreso. Solo quedaba registrado quien
+  //          completaba el formulario, y la sesión queda abierta en el navegador: de
+  //          alguien que entra todos los días quedaba una línea cada varias semanas.
+  //   25/12  se pasó a contar "visitas" por inactividad. Medía el uso, no la sesión, y
+  //          no era lo pedido.
   //
-  // Acá no hay forma de que se escape: el middleware corre en cada pedido.
+  // Esto mira el IDENTIFICADOR DE SESIÓN que viaja adentro del token. Cambia cuando
+  // Supabase crea una sesión nueva, o sea cuando alguien se autenticó de verdad — da lo
+  // mismo si tipeó la clave o se la puso el navegador, que era el punto—. Mientras la
+  // sesión siga viva, por más que se cierre y se abra la aplicación, es la misma y no
+  // se registra de nuevo.
   //
-  // ── QUÉ CUENTA COMO UN INGRESO ────────────────────────────────────────────
-  // Con la clave guardada en el navegador no existe un evento de "login": la persona
-  // simplemente abre la aplicación. Entonces se cuenta un ingreso cada vez que vuelve
-  // después de 30 minutos sin actividad.
-  //
-  // Es la misma definición que usa cualquier medidor de visitas, y da lo que uno
-  // esperaría: quien trabaja toda la mañana deja UNA línea, no doscientas; quien vuelve
-  // después del mediodía deja otra. Registrar cada pedido sería ilegible, y una por día
-  // se perdía la vuelta de la tarde (25/12/2026, a pedido del usuario).
-  //
-  // La cookie es la que mide la inactividad: se renueva en cada pedido, así que mientras
-  // la persona navegue nunca vence. La consulta a la base la respalda, para cuando la
-  // cookie no está —navegación privada, cookies borradas, dos pedidos en paralelo al
-  // abrir—, y es la que evita la línea duplicada.
+  // La cookie guarda la última sesión registrada. Si falta —navegación privada, cookies
+  // borradas— la consulta a la base lo resuelve: busca si esa misma sesión ya quedó
+  // anotada. Por eso el identificador va en `datos_despues` y no solo en el texto.
   //
   // Va DESPUÉS de todas las guardas, sobre el camino que de verdad entra: si estuviera
   // antes, los redirects perderían la cookie y escribirían de más.
-  const MINUTOS_DE_VISITA = 30
+  const { data: { session } } = await supabase.auth.getSession()
+  const sesionId = idDeSesion(session?.access_token)
 
-  if (!request.cookies.get('visita')) {
+  if (sesionId && request.cookies.get('sesion')?.value !== sesionId) {
     try {
-      const desde = new Date(Date.now() - MINUTOS_DE_VISITA * 60 * 1000).toISOString()
       const { data: ya } = await admin
         .from('auditoria')
         .select('id')
         .eq('usuario_id', user.id)
         .eq('accion', 'login')
-        .gte('ts', desde)
+        .eq('datos_despues->>sesion', sesionId)
         .limit(1)
 
       if (!ya || ya.length === 0) {
@@ -139,17 +155,15 @@ export async function middleware(request: NextRequest) {
           actor: 'usuario',
           accion: 'login',
           entidad: 'profiles',
-          resumen: `${nombre} ingresó al sistema`,
+          resumen: `${nombre} abrió sesión`,
+          datos_despues: { sesion: sesionId },
         })
       }
+      supabaseResponse.cookies.set('sesion', sesionId, {
+        httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 30,
+      })
     } catch { /* el sistema se usa igual: esto es un registro, no una barrera */ }
   }
-
-  // Se renueva SIEMPRE, haya hecho falta escribir o no: es lo que hace que la ventana
-  // corra con la actividad en lugar de vencer a los 30 minutos de haber entrado.
-  supabaseResponse.cookies.set('visita', '1', {
-    httpOnly: true, sameSite: 'lax', path: '/', maxAge: MINUTOS_DE_VISITA * 60,
-  })
 
   return supabaseResponse
 }

@@ -176,6 +176,17 @@ export default function Sidebar({ profile }: { profile: Profile }) {
 
   async function handleLogout() {
     const supabase = createClient()
+
+    // Se anota ANTES de cerrar, mientras la sesión todavía vale: después no hay forma.
+    // Si falla, SE CIERRA IGUAL —y con corte por tiempo— porque no poder salir del
+    // sistema porque la auditoría no contestó sería bastante peor que perder la línea.
+    try {
+      const corte = new AbortController()
+      const reloj = setTimeout(() => corte.abort(), 4000)
+      try { await fetch('/api/auditoria/cierre', { method: 'POST', signal: corte.signal }) }
+      finally { clearTimeout(reloj) }
+    } catch { /* salir no depende de esto */ }
+
     await supabase.auth.signOut()
     router.push('/login')
     router.refresh()
