@@ -188,10 +188,13 @@ console.log('\n── Un botón que dice "Guardando…" tiene que volver ──�
   // botón quedó en "Guardando…" para siempre, sin un solo mensaje. Pasó en la demo, en
   // un teléfono. Un fetch que prende un estado de "trabajando" tiene que apagarlo en un
   // finally: el camino que falla es justo el que nadie prueba.
-  const culpables = archivos('src/components', ['.tsx'])
+  // `src/app` también: la pantalla de ingreso vive ahí y tenía el mismo agujero —el
+  // botón quedaba en "Ingresando…" si la red se cortaba—, y por esa pantalla pasa todo
+  // el mundo todos los días.
+  const culpables = [...archivos('src/components', ['.tsx']), ...archivos('src/app', ['.tsx'])]
     .filter(f => {
       const t = leer(f)
-      return /setGuardando\(true\)|setEnviando\(true\)|setBorrando\(/.test(t)
+      return /setGuardando\(true\)|setEnviando\(true\)|setBorrando\(|setLoading\(true\)/.test(t)
         && t.includes('await fetch(')
         && !t.includes('} finally {')
     })

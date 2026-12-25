@@ -932,8 +932,8 @@ create table if not exists public.auditoria (
 
   accion         text not null
                  check (accion in ('alta', 'edicion', 'borrado', 'ingreso_calle',
-                                   'login', 'login_fallido', 'usuario', 'config',
-                                   'arqueo')),
+                                   'login', 'logout', 'login_fallido', 'usuario',
+                                   'config', 'arqueo')),
   entidad        text not null default 'movimientos_caja',
 
   -- Referencia BLANDA a la fila: sirve mientras el uuid viva, pero el sync full lo
@@ -2758,3 +2758,19 @@ comment on function public.caja_en_calle() is
 create index if not exists movimientos_caja_debe_idx
   on public.movimientos_caja (debe)
   where debe is not null;
+
+-- ─────────────────────────────────────────────────────────────────────────
+-- CIERRE DE SESIÓN EN AUDITORÍA (25/12/2026)
+-- migrations/2026-12-25_auditoria_logout.sql
+-- ─────────────────────────────────────────────────────────────────────────
+
+alter table public.auditoria drop constraint if exists auditoria_accion_check;
+alter table public.auditoria
+  add constraint auditoria_accion_check check (accion in
+    ('alta', 'edicion', 'borrado', 'ingreso_calle',
+     'login', 'logout', 'login_fallido', 'usuario', 'config', 'arqueo'));
+
+comment on column public.auditoria.accion is
+  'login: se abrió una sesión (con la clave tipeada o guardada en el navegador). '
+  'logout: la persona cerró sesión desde el botón Salir. Una sesión abandonada sin '
+  'cerrar no deja línea de logout: caduca sola y nadie avisa.';

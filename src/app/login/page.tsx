@@ -25,13 +25,30 @@ function LoginForm() {
     // actual y el que tenían los usuarios creados antes del 26/8/2026. Quien escriba una
     // dirección completa tiene un solo candidato y se prueba tal cual.
     let ok = false
-    for (const candidato of candidatosEmail(email)) {
-      const { error } = await supabase.auth.signInWithPassword({ email: candidato, password })
-      if (!error) { ok = true; break }
+    let entrando = false
+    try {
+      for (const candidato of candidatosEmail(email)) {
+        const { error } = await supabase.auth.signInWithPassword({ email: candidato, password })
+        if (!error) { ok = true; break }
+      }
+      if (!ok) { setError('Usuario o contraseña incorrectos.'); return }
+
+      // El ingreso NO se registra desde acá (corregido el 25/12/2026). La sesión queda
+      // abierta en el navegador, así que esta pantalla se ve una vez cada varias semanas
+      // mientras la persona usa el sistema todos los días: lo registra el middleware, que
+      // corre en cada pedido y no se puede saltear.
+      entrando = true
+      router.push('/dashboard')
+      router.refresh()
+    } catch {
+      // Si `signInWithPassword` se rechaza —la red se cortó— sin esto el botón se quedaba
+      // en "Ingresando…" para siempre y sin ningún mensaje.
+      setError('No se pudo conectar. Revisá la conexión y probá de nuevo.')
+    } finally {
+      // Al entrar se deja puesto a propósito: el botón tiene que seguir bloqueado
+      // mientras se navega, para que nadie lo apriete dos veces.
+      if (!entrando) setLoading(false)
     }
-    if (!ok) { setError('Usuario o contraseña incorrectos.'); setLoading(false); return }
-    router.push('/dashboard')
-    router.refresh()
   }
 
   return (

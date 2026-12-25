@@ -822,3 +822,71 @@ como haber comprado regalado.
 **Paquete "arranque" sugerido:** 6.1 + 2.1 + 1.1 + 1.4 ≈ **18 a 25 h** — cubre
 exportación, comprobante, auditoría y backup automático. Es la oferta más fácil de
 cerrar porque cada ítem se explica en una frase.
+
+
+## 8. El registro de ingresos (24/12/2026)
+
+Salió de una pregunta práctica: se le pasó el acceso a la demo a un interesado y hacía
+falta saber si entraba.
+
+**Lo que se encontró**: la pantalla de Auditoría ofrecía desde siempre los filtros
+"Ingreso al sistema" e "Ingreso fallido", y `AccionAuditoria` incluía `login` y
+`login_fallido`, pero **nadie escribía esas líneas**. Los filtros no podían devolver nada.
+Pasó desapercibido porque en la base de demo sí hay filas de esas: las siembra
+`sembrar-auditoria-demo.mts`, así que la pantalla se veía poblada.
+
+**Hecho**: una línea `login` por día y por persona, la primera vez que usa el sistema ese
+día. La escribe el **middleware** (`src/middleware.ts`).
+
+**El primer intento estaba mal, y el error vale la pena** (24 → 25/12/2026). La primera
+versión escribía la línea desde la pantalla de ingreso, o sea solo cuando alguien
+completaba el formulario. Pero la sesión queda abierta en el navegador: la gente abre la
+app al otro día y entra directo, sin pasar por ahí. De alguien que usa el sistema todos
+los días habría quedado una línea cada varias semanas —cuando se le venciera la sesión— y
+la pantalla de Auditoría habría dicho justo lo contrario de lo que pasaba. Lo señaló el
+usuario: *"en general todos los futuros clientes lo usarán de esa manera y si la auditoría
+no lo registra nos perdemos esa información"*.
+
+En el middleware no se escapa, porque corre en cada pedido. Decisiones:
+
+- **Lo que se registra es la SESIÓN, no la visita.** Costó dos intentos llegar acá. El
+  primero escribía desde la pantalla de ingreso, y solo quedaba quien completaba el
+  formulario. El segundo contó "visitas" por inactividad, que mide el uso y no la sesión.
+  El usuario lo acotó el 25/12/2026: *"lo que quiero representar es cuando abre sesión.
+  Debería registrar también cuando la cierra. Más allá que sea ingresando credenciales o
+  con las credenciales guardadas"*.
+- **Se detecta por el identificador de sesión que viaja en el token.** Cambia cuando
+  Supabase crea una sesión nueva, o sea cuando alguien se autenticó de verdad — da lo
+  mismo si tipeó la clave o se la puso el navegador, que era el punto. Mientras la sesión
+  siga viva, abrir y cerrar la aplicación no genera línea nueva, porque no hubo sesión
+  nueva.
+- **El cierre lo dispara el botón Salir**, no el middleware: después de cerrar no hay más
+  pedidos, así que hay que anotarlo antes. Lo escribe `/api/auditoria/cierre`.
+- **Si la escritura falla, el sistema se usa igual.** Es un registro, no una barrera.
+- **Escribe con la clave de servicio**, porque la policy de INSERT de `auditoria` pide
+  `es_staff()` y un usuario con rol cliente no puede insertar su propia línea — y es de
+  los que más interesa saber cuándo entran.
+
+**Dos cosas que hay que saber al leer el registro:**
+
+1. **Un `login` sin su `logout` NO quiere decir que la persona siga adentro.** Solo se
+   registra el cierre por el botón: quien cierra el navegador, apaga la máquina o deja la
+   sesión hasta que caduca no deja línea, porque no hay nada que la dispare.
+2. **Las sesiones de Supabase no vencen solas** mientras se usen. Si alguien entra todos
+   los días desde el mismo navegador, puede pasar semanas sin abrir una sesión nueva — y
+   entonces no hay líneas nuevas, con razón. Para que "abrió sesión" sea un evento diario
+   hay que ponerle un vencimiento por inactividad a las sesiones, en Supabase:
+   Authentication → Sessions. Es además mejor práctica para un sistema que maneja plata.
+
+`login` ya estaba en el CHECK de `auditoria.accion`; `logout` lo agrega
+`migrations/2026-12-25_auditoria_logout.sql`.
+
+### 8.1. Ingresos fallidos — **pendiente**
+
+`login_fallido` sigue sin nadie que lo escriba. No se hizo junto con el anterior porque un
+intento fallido no tiene sesión: el endpoint tendría que aceptar escrituras sin
+autenticar, y eso es superficie nueva en una app que maneja plata. Se puede acotar
+—límite por usuario y por tiempo, longitud máxima— pero es una decisión aparte y no se
+tomó al pasar.
+
+Mientras tanto el filtro "Ingreso fallido" existe y no devuelve nada, salvo en la demo.

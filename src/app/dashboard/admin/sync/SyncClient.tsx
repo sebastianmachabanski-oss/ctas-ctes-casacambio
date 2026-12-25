@@ -20,37 +20,44 @@ export default function SyncClient({ totalMovimientos, ultimaSync }: Props) {
     setError(null)
     setResultado(null)
 
-    const res = await fetch('/api/sync')
-    const data = await res.json()
-    if (!res.ok) { setLoading(false); setError(data.error); return }
+    // Todo el cuerpo va en un try con `finally`: si el primer pedido se rechaza —la red
+    // se cortó— el botón quedaba en "Sincronizando…" para siempre y sin mensaje, que es
+    // peor que un error, porque parece que todavía está trabajando.
+    try {
+      const res = await fetch('/api/sync')
+      const data = await res.json()
+      if (!res.ok) { setError(data.error); return }
 
-    // El sync corre en segundo plano; hacemos polling de la marca `lastRun` hasta confirmar.
-    const before = data.before
-    const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
-    const start = Date.now()
-    // Leyendo del Google Sheet el sync tarda pocos segundos; el margen es por las dudas.
-    while (Date.now() - start < 360000) {
-      await sleep(3000)
-      try {
-        const sres = await fetch('/api/sync-status')
-        const sdata = await sres.json()
-        if (sres.ok && sdata.lastRun && sdata.lastRun !== before) {
-          setLoading(false)
-          let info: any = {}
-          try { info = JSON.parse(sdata.lastRun) } catch { /* */ }
-          if (info.ok === false) {
-            setError('La sincronización falló: ' + (info.error || 'error desconocido'))
+      // El sync corre en segundo plano; hacemos polling de la marca `lastRun` hasta confirmar.
+      const before = data.before
+      const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+      const start = Date.now()
+      // Leyendo del Google Sheet el sync tarda pocos segundos; el margen es por las dudas.
+      while (Date.now() - start < 360000) {
+        await sleep(3000)
+        try {
+          const sres = await fetch('/api/sync-status')
+          const sdata = await sres.json()
+          if (sres.ok && sdata.lastRun && sdata.lastRun !== before) {
+            let info: any = {}
+            try { info = JSON.parse(sdata.lastRun) } catch { /* */ }
+            if (info.ok === false) {
+              setError('La sincronización falló: ' + (info.error || 'error desconocido'))
+              return
+            }
+            setCurrentTotal(sdata.total)
+            setCurrentSync(info.at || new Date().toISOString())
+            setResultado({ done: true, total: sdata.total })
             return
           }
-          setCurrentTotal(sdata.total)
-          setCurrentSync(info.at || new Date().toISOString())
-          setResultado({ done: true, total: sdata.total })
-          return
-        }
-      } catch { /* reintenta */ }
+        } catch { /* reintenta: un pedido perdido no corta la espera */ }
+      }
+      setError('La sincronización está tardando más de lo esperado (>6 min). Recargá la página en un momento para verificar.')
+    } catch {
+      setError('Se cortó la conexión al pedir la sincronización. Recargá la página para ver si llegó a correr.')
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
-    setError('La sincronización está tardando más de lo esperado (>6 min). Recargá la página en un momento para verificar.')
   }
 
   return (
