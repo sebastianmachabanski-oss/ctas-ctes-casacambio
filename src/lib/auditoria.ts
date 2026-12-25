@@ -16,7 +16,7 @@ export const AUTOR_PLANILLA = 'Carga inicial'
 
 export type AccionAuditoria =
   | 'alta' | 'edicion' | 'borrado' | 'ingreso_calle'
-  | 'login' | 'login_fallido' | 'usuario' | 'config'
+  | 'login' | 'logout' | 'login_fallido' | 'usuario' | 'config'
   // El cierre de caja (18/12/2026). Va acá y no en una pantalla propia porque Auditoría
   // ya es donde se mira "qué pasó": tener los arqueos aparte obligaría a cruzar dos
   // listas a mano justo cuando se está buscando qué salió mal.
