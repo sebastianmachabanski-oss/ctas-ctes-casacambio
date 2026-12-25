@@ -87,9 +87,9 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/dashboard', request.url))
   }
 
-  // ── QUIÉN USÓ EL SISTEMA HOY ──────────────────────────────────────────────
+  // ── CADA VEZ QUE ALGUIEN INGRESA ──────────────────────────────────────────
   //
-  // Se registra el USO, no el tecleo de la contraseña.
+  // Se registra el INGRESO, no el tecleo de la contraseña.
   //
   // La primera versión (24/12/2026) escribía la línea desde la pantalla de ingreso, o
   // sea solo cuando alguien completaba el formulario. Pero la sesión queda abierta en el
@@ -100,25 +100,34 @@ export async function middleware(request: NextRequest) {
   //
   // Acá no hay forma de que se escape: el middleware corre en cada pedido.
   //
-  // UNA LÍNEA POR DÍA Y POR PERSONA. Registrar cada pedido sería ilegible, y "entró
-  // cuatro veces" no agrega nada sobre "entró". La cookie evita la consulta en los
-  // pedidos siguientes del día; la consulta a la base la respalda, para cuando la cookie
-  // no está —navegación privada, cookies borradas, dos pedidos en paralelo al abrir—.
+  // ── QUÉ CUENTA COMO UN INGRESO ────────────────────────────────────────────
+  // Con la clave guardada en el navegador no existe un evento de "login": la persona
+  // simplemente abre la aplicación. Entonces se cuenta un ingreso cada vez que vuelve
+  // después de 30 minutos sin actividad.
+  //
+  // Es la misma definición que usa cualquier medidor de visitas, y da lo que uno
+  // esperaría: quien trabaja toda la mañana deja UNA línea, no doscientas; quien vuelve
+  // después del mediodía deja otra. Registrar cada pedido sería ilegible, y una por día
+  // se perdía la vuelta de la tarde (25/12/2026, a pedido del usuario).
+  //
+  // La cookie es la que mide la inactividad: se renueva en cada pedido, así que mientras
+  // la persona navegue nunca vence. La consulta a la base la respalda, para cuando la
+  // cookie no está —navegación privada, cookies borradas, dos pedidos en paralelo al
+  // abrir—, y es la que evita la línea duplicada.
   //
   // Va DESPUÉS de todas las guardas, sobre el camino que de verdad entra: si estuviera
   // antes, los redirects perderían la cookie y escribirían de más.
-  const hoyAR = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Argentina/Buenos_Aires',
-  }).format(new Date())
+  const MINUTOS_DE_VISITA = 30
 
-  if (request.cookies.get('visita')?.value !== hoyAR) {
+  if (!request.cookies.get('visita')) {
     try {
+      const desde = new Date(Date.now() - MINUTOS_DE_VISITA * 60 * 1000).toISOString()
       const { data: ya } = await admin
         .from('auditoria')
         .select('id')
         .eq('usuario_id', user.id)
         .eq('accion', 'login')
-        .gte('ts', `${hoyAR}T00:00:00-03:00`)
+        .gte('ts', desde)
         .limit(1)
 
       if (!ya || ya.length === 0) {
@@ -130,16 +139,17 @@ export async function middleware(request: NextRequest) {
           actor: 'usuario',
           accion: 'login',
           entidad: 'profiles',
-          resumen: `${nombre} usó el sistema`,
+          resumen: `${nombre} ingresó al sistema`,
         })
       }
-      // La cookie se pone aunque la escritura falle: si la base no contesta, insistir en
-      // cada pedido del día no lo arregla y le suma una ida y vuelta a cada navegación.
-      supabaseResponse.cookies.set('visita', hoyAR, {
-        httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 36,
-      })
     } catch { /* el sistema se usa igual: esto es un registro, no una barrera */ }
   }
+
+  // Se renueva SIEMPRE, haya hecho falta escribir o no: es lo que hace que la ventana
+  // corra con la actividad en lugar de vencer a los 30 minutos de haber entrado.
+  supabaseResponse.cookies.set('visita', '1', {
+    httpOnly: true, sameSite: 'lax', path: '/', maxAge: MINUTOS_DE_VISITA * 60,
+  })
 
   return supabaseResponse
 }
