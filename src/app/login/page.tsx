@@ -33,34 +33,10 @@ function LoginForm() {
       }
       if (!ok) { setError('Usuario o contraseña incorrectos.'); return }
 
-      /**
-       * Dejar constancia del ingreso (24/12/2026).
-       *
-       * El servidor decide quién entró leyendo la sesión; acá solo se lo avisa. Por eso
-       * el pedido va sin cuerpo: no hay nada que el navegador pueda afirmar.
-       *
-       * Si falla, SE ENTRA IGUAL. Perder una línea de auditoría es molesto; no poder
-       * entrar al sistema porque la auditoría no respondió es otra cosa. Por lo mismo
-       * tiene un corte por tiempo: sin él, un servidor que no contesta dejaría la
-       * pantalla de ingreso colgada.
-       */
-      try {
-        const avisar = async () => {
-          const corte = new AbortController()
-          const reloj = setTimeout(() => corte.abort(), 4000)
-          try { return await fetch('/api/auditoria/ingreso', { method: 'POST', signal: corte.signal }) }
-          finally { clearTimeout(reloj) }
-        }
-        // El servidor identifica al usuario por la cookie de sesión, que `signInWithPassword`
-        // acaba de escribir. Si por lo que sea todavía no llegó, contesta 401 y el ingreso
-        // no quedaría registrado: se reintenta una vez, y ahí sí se deja.
-        const r = await avisar()
-        if (r.status === 401) {
-          await new Promise(res => setTimeout(res, 400))
-          await avisar()
-        }
-      } catch { /* el ingreso al sistema no depende de esto */ }
-
+      // El ingreso NO se registra desde acá (corregido el 25/12/2026). La sesión queda
+      // abierta en el navegador, así que esta pantalla se ve una vez cada varias semanas
+      // mientras la persona usa el sistema todos los días: lo registra el middleware, que
+      // corre en cada pedido y no se puede saltear.
       entrando = true
       router.push('/dashboard')
       router.refresh()
