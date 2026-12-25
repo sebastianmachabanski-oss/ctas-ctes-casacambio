@@ -55,7 +55,7 @@ export async function middleware(request: NextRequest) {
     process.env.SUPABASE_SERVICE_ROLE_KEY!
   )
   const { data: profile } = await admin
-    .from('profiles').select('rol, activo, debe_cambiar_clave').eq('id', user.id).single()
+    .from('profiles').select('rol, nombre, activo, debe_cambiar_clave').eq('id', user.id).single()
 
   // Cuenta inactiva
   if (!profile || !profile.activo) {
@@ -64,13 +64,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // Forzar cambio de clave — solo se puede ir a /dashboard/mi-cuenta
-  // El registro del ingreso queda afuera de esta guarda: a quien le toca cambiar la
-  // clave igual entró, y eso es lo que la línea de auditoría tiene que reflejar. Sin la
-  // excepción, el pedido se redirige y el ingreso no queda registrado para nadie que
-  // tenga la clave vencida — que son, justamente, los usuarios nuevos.
-  if (profile.debe_cambiar_clave
-      && !pathname.startsWith('/dashboard/mi-cuenta')
-      && pathname !== '/api/auditoria/ingreso') {
+  if (profile.debe_cambiar_clave && !pathname.startsWith('/dashboard/mi-cuenta')) {
     return NextResponse.redirect(new URL('/dashboard/mi-cuenta?forzado=1', request.url))
   }
 
@@ -91,6 +85,60 @@ export async function middleware(request: NextRequest) {
   // dar un error.
   if (!rutaActiva(pathname)) {
     return NextResponse.redirect(new URL('/dashboard', request.url))
+  }
+
+  // ── QUIÉN USÓ EL SISTEMA HOY ──────────────────────────────────────────────
+  //
+  // Se registra el USO, no el tecleo de la contraseña.
+  //
+  // La primera versión (24/12/2026) escribía la línea desde la pantalla de ingreso, o
+  // sea solo cuando alguien completaba el formulario. Pero la sesión queda abierta en el
+  // navegador: el usuario abre la app al otro día y entra directo, sin pasar por ahí.
+  // Con ese diseño, de alguien que usa el sistema todos los días quedaba una línea cada
+  // varias semanas —cuando se le vencía la sesión—, y la pantalla de Auditoría decía
+  // justo lo contrario de lo que pasaba.
+  //
+  // Acá no hay forma de que se escape: el middleware corre en cada pedido.
+  //
+  // UNA LÍNEA POR DÍA Y POR PERSONA. Registrar cada pedido sería ilegible, y "entró
+  // cuatro veces" no agrega nada sobre "entró". La cookie evita la consulta en los
+  // pedidos siguientes del día; la consulta a la base la respalda, para cuando la cookie
+  // no está —navegación privada, cookies borradas, dos pedidos en paralelo al abrir—.
+  //
+  // Va DESPUÉS de todas las guardas, sobre el camino que de verdad entra: si estuviera
+  // antes, los redirects perderían la cookie y escribirían de más.
+  const hoyAR = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+  }).format(new Date())
+
+  if (request.cookies.get('visita')?.value !== hoyAR) {
+    try {
+      const { data: ya } = await admin
+        .from('auditoria')
+        .select('id')
+        .eq('usuario_id', user.id)
+        .eq('accion', 'login')
+        .gte('ts', `${hoyAR}T00:00:00-03:00`)
+        .limit(1)
+
+      if (!ya || ya.length === 0) {
+        const nombre = (profile as any).nombre || user.email || 'sin nombre'
+        await admin.from('auditoria').insert({
+          usuario_id: user.id,
+          usuario_nombre: nombre,
+          usuario_rol: profile.rol,
+          actor: 'usuario',
+          accion: 'login',
+          entidad: 'profiles',
+          resumen: `${nombre} usó el sistema`,
+        })
+      }
+      // La cookie se pone aunque la escritura falle: si la base no contesta, insistir en
+      // cada pedido del día no lo arregla y le suma una ida y vuelta a cada navegación.
+      supabaseResponse.cookies.set('visita', hoyAR, {
+        httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 36,
+      })
+    } catch { /* el sistema se usa igual: esto es un registro, no una barrera */ }
   }
 
   return supabaseResponse

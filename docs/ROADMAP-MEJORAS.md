@@ -835,17 +835,34 @@ falta saber si entraba.
 Pasó desapercibido porque en la base de demo sí hay filas de esas: las siembra
 `sembrar-auditoria-demo.mts`, así que la pantalla se veía poblada.
 
-**Hecho**: `login`. Lo escribe `src/app/api/auditoria/ingreso/route.ts`, al que llama la
-pantalla de ingreso después de entrar. Dos decisiones que no son obvias:
+**Hecho**: una línea `login` por día y por persona, la primera vez que usa el sistema ese
+día. La escribe el **middleware** (`src/middleware.ts`).
 
-- **Quién entró lo dice el servidor**, leyendo la sesión de la cookie. Del navegador no se
-  acepta ningún dato: si el nombre viniera en el cuerpo del pedido, cualquiera podría
-  dejar escrito que entró otra persona, y un registro de auditoría falsificable es peor
-  que no tenerlo, porque da confianza sin fundamento.
+**El primer intento estaba mal, y el error vale la pena** (24 → 25/12/2026). La primera
+versión escribía la línea desde la pantalla de ingreso, o sea solo cuando alguien
+completaba el formulario. Pero la sesión queda abierta en el navegador: la gente abre la
+app al otro día y entra directo, sin pasar por ahí. De alguien que usa el sistema todos
+los días habría quedado una línea cada varias semanas —cuando se le venciera la sesión— y
+la pantalla de Auditoría habría dicho justo lo contrario de lo que pasaba. Lo señaló el
+usuario: *"en general todos los futuros clientes lo usarán de esa manera y si la auditoría
+no lo registra nos perdemos esa información"*.
+
+En el middleware no se escapa, porque corre en cada pedido. Decisiones:
+
+- **Una línea por día y por persona.** Registrar cada pedido sería ilegible, y "entró
+  cuatro veces" no agrega nada sobre "entró".
+- **Cookie más consulta.** La cookie evita ir a la base en cada pedido del día; la
+  consulta la respalda, para cuando la cookie no está — navegación privada, cookies
+  borradas, dos pedidos en paralelo al abrir.
+- **Va después de todas las guardas**, sobre el camino que de verdad entra: antes, los
+  redirects perderían la cookie y escribirían de más.
+- **Si la escritura falla, el sistema se usa igual.** Es un registro, no una barrera.
 - **Escribe con la clave de servicio**, porque la policy de INSERT de `auditoria` pide
   `es_staff()` y un usuario con rol cliente no puede insertar su propia línea — y es de
-  los que más interesa saber cuándo entran. La identidad ya quedó verificada contra la
-  sesión real, así que la clave de servicio solo saltea la policy, no decide nada.
+  los que más interesa saber cuándo entran. El middleware ya tenía ese cliente.
+
+Lo que mide es el USO, no el tecleo de la contraseña. Quien quiera el segundo lo tiene en
+`auth.users.last_sign_in_at`, que mantiene Supabase.
 
 No hizo falta migración: `login` ya estaba en el CHECK de `auditoria.accion`.
 
