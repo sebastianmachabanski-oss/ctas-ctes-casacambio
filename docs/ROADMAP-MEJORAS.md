@@ -849,11 +849,17 @@ no lo registra nos perdemos esa información"*.
 
 En el middleware no se escapa, porque corre en cada pedido. Decisiones:
 
-- **Una línea por día y por persona.** Registrar cada pedido sería ilegible, y "entró
-  cuatro veces" no agrega nada sobre "entró".
-- **Cookie más consulta.** La cookie evita ir a la base en cada pedido del día; la
-  consulta la respalda, para cuando la cookie no está — navegación privada, cookies
-  borradas, dos pedidos en paralelo al abrir.
+- **Una línea por cada ingreso**, entendido como volver después de 30 minutos sin
+  actividad. Con la clave guardada en el navegador no existe un evento de "login": la
+  persona simplemente abre la aplicación, así que hay que definir cuándo eso cuenta como
+  entrar de nuevo. Es la misma definición que usa cualquier medidor de visitas y da lo
+  que uno esperaría: quien trabaja toda la mañana deja una línea, no doscientas; quien
+  vuelve después del mediodía deja otra. (Primero se hizo una por día, y el usuario pidió
+  el cambio el 25/12/2026: así se perdía la vuelta de la tarde.)
+- **Cookie más consulta.** La cookie mide la inactividad —se renueva en cada pedido, así
+  que mientras la persona navegue nunca vence— y evita ir a la base. La consulta la
+  respalda, para cuando la cookie no está: navegación privada, cookies borradas, dos
+  pedidos en paralelo al abrir.
 - **Va después de todas las guardas**, sobre el camino que de verdad entra: antes, los
   redirects perderían la cookie y escribirían de más.
 - **Si la escritura falla, el sistema se usa igual.** Es un registro, no una barrera.
@@ -861,7 +867,7 @@ En el middleware no se escapa, porque corre en cada pedido. Decisiones:
   `es_staff()` y un usuario con rol cliente no puede insertar su propia línea — y es de
   los que más interesa saber cuándo entran. El middleware ya tenía ese cliente.
 
-Lo que mide es el USO, no el tecleo de la contraseña. Quien quiera el segundo lo tiene en
+Lo que mide es el INGRESO, no el tecleo de la contraseña. Quien quiera el segundo lo tiene en
 `auth.users.last_sign_in_at`, que mantiene Supabase.
 
 No hizo falta migración: `login` ya estaba en el CHECK de `auditoria.accion`.
